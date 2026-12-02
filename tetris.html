@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>တ�်ထရစ် — Parami Online Game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: sans-serif; background: #0f172a; color: #fff; text-align: center;
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center; }
+  h1 { font-size: 20px; margin: 10px 0 2px; }
+  .bar { display: flex; gap: 16px; font-size: 15px; margin: 6px 0; }
+  .bar b { color: #facc15; }
+  #main { display: flex; gap: 10px; align-items: flex-start; }
+  #wrap { position: relative; }
+  canvas { display: block; touch-action: none; background: #1e293b; border-radius: 8px; }
+  #side { text-align: left; font-size: 14px; }
+  #side .lbl { color: #94a3b8; margin-bottom: 2px; }
+  #side b { color: #facc15; font-size: 16px; }
+  #nextCv { background: #1e293b; border-radius: 8px; margin: 4px 0 10px; }
+  .btns { display: flex; gap: 8px; margin: 12px 0 4px; flex-wrap: wrap; justify-content: center; }
+  .btns button { font-size: 16px; font-weight: bold; background: #334155; color: #fff; border: 0;
+    border-radius: 10px; padding: 12px 16px; cursor: pointer; min-width: 64px; }
+  .btns button:active { background: #475569; }
+  .hint { font-size: 13px; color: #94a3b8; margin: 8px 14px; }
+  .overlay { position: absolute; left: 0; right: 0; top: 34%; background: rgba(0,0,0,.85);
+    padding: 20px; border-radius: 12px; margin: 0 12px; display: none; }
+  .overlay h2 { font-size: 22px; margin-bottom: 6px; }
+  .overlay p { font-size: 15px; margin-bottom: 14px; color: #e2e8f0; }
+  .overlay button { font-size: 17px; font-weight: bold; background: #0ea5e9; color: #fff; border: 0;
+    border-radius: 10px; padding: 12px 26px; cursor: pointer; }
+  .back { display: block; margin: 10px 0 16px; color: #93c5fd; font-size: 14px; }
+</style>
+</head>
+<body>
+<h1>တ�်ထရစ်</h1>
+<div class="bar"><span>အမှတ်: <b id="score">0</b></span><span>အကောင်းဆုံး: <b id="best">0</b></span><span>အဆင့်: <b id="level">1</b></span></div>
+<div id="main">
+  <div id="wrap">
+    <canvas id="cv" width="240" height="480"></canvas>
+    <div class="overlay" id="over">
+      <h2>ဂိမ်းပြီးပြီ!</h2>
+      <p id="overText"></p>
+      <button id="again">ထပ်ဆော့မည်</button>
+    </div>
+  </div>
+  <div id="side">
+    <div class="lbl">နောက်တစ်ခု</div>
+    <canvas id="nextCv" width="96" height="96"></canvas>
+    <div class="lbl">တန်းဖြိုပြီး</div>
+    <b id="lines">0</b>
+  </div>
+</div>
+<div class="btns">
+  <button id="bLeft">ဘယ်</button>
+  <button id="bRight">ညာ</button>
+  <button id="bRot">လှည့်</button>
+  <button id="bDown">အောက်</button>
+  <button id="bDrop">ချ</button>
+</div>
+<p class="hint">ဆွဲပြီးလည်း ရွှေ့နိုင်တယ် — အပေါ် ဆွဲရင် လှည့်မယ်</p>
+<a class="back" href="index.html">ဂိမ်းစာရင်းသို့ ပြန်သွားမည်</a>
+<script>
+(function () {
+  var COLS = 10, ROWS = 20, S = 24;
+  var cv = document.getElementById('cv');
+  var ctx = cv.getContext('2d');
+  var ncv = document.getElementById('nextCv');
+  var nctx = ncv.getContext('2d');
+  var scoreEl = document.getElementById('score');
+  var bestEl = document.getElementById('best');
+  var levelEl = document.getElementById('level');
+  var linesEl = document.getElementById('lines');
+  var over = document.getElementById('over');
+  var overText = document.getElementById('overText');
+  var PIECES = {
+    I: { cells: [[0, 0], [0, 1], [0, 2], [0, 3]], color: '#22d3ee' },
+    O: { cells: [[0, 0], [0, 1], [1, 0], [1, 1]], color: '#facc15' },
+    T: { cells: [[0, 1], [1, 0], [1, 1], [1, 2]], color: '#c084fc' },
+    S: { cells: [[0, 1], [0, 2], [1, 0], [1, 1]], color: '#4ade80' },
+    Z: { cells: [[0, 0], [0, 1], [1, 1], [1, 2]], color: '#f87171' },
+    J: { cells: [[0, 0], [1, 0], [1, 1], [1, 2]], color: '#60a5fa' },
+    L: { cells: [[0, 2], [1, 0], [1, 1], [1, 2]], color: '#fb923c' }
+  };
+  var KEYS = Object.keys(PIECES);
+  var best = 0;
+  try { best = parseInt(localStorage.getItem('parami-tetris-best') || '0', 10) || 0; } catch (e) {}
+  bestEl.textContent = best;
+
+  var grid, cur, next, score, lines, level, dropIn, running, raf, last;
+
+  function newPiece() {
+    var k = KEYS[Math.floor(Math.random() * KEYS.length)];
+    var p = PIECES[k];
+    return { cells: p.cells.map(function (c) { return [c[0], c[1]]; }), color: p.color, r: 0, c: 3 };
+  }
+
+  function reset() {
+    grid = [];
+    for (var r = 0; r < ROWS; r++) { grid[r] = []; for (var c = 0; c < COLS; c++) grid[r][c] = null; }
+    score = 0; lines = 0; level = 1; running = true; last = 0;
+    cur = newPiece(); next = newPiece();
+    scoreEl.textContent = '0'; linesEl.textContent = '0'; levelEl.textContent = '1';
+    over.style.display = 'none';
+    dropIn = interval();
+    raf = requestAnimationFrame(loop);
+  }
+
+  function interval() { return Math.max(90, 620 - (level - 1) * 60); }
+
+  function collides(cells, r0, c0) {
+    for (var i = 0; i < cells.length; i++) {
+      var r = r0 + cells[i][0], c = c0 + cells[i][1];
+      if (c < 0 || c >= COLS || r >= ROWS) return true;
+      if (r >= 0 && grid[r][c]) return true;
+    }
+    return false;
+  }
+
+  function rotateCells(cells) {
+    // rotate around (0,0) bounding box: (r,c) -> (c, -r) then normalize
+    var rot = cells.map(function (p) { return [p[1], -p[0]]; });
+    var minR = Math.min.apply(null, rot.map(function (p) { return p[0]; }));
+    var minC = Math.min.apply(null, rot.map(function (p) { return p[1]; }));
+    return rot.map(function (p) { return [p[0] - minR, p[1] - minC]; });
+  }
+
+  function lock() {
+    cur.cells.forEach(function (p) {
+      var r = cur.r + p[0], c = cur.c + p[1];
+      if (r >= 0) grid[r][c] = cur.color;
+    });
+    var cleared = 0;
+    for (var r = ROWS - 1; r >= 0; r--) {
+      if (grid[r].every(function (v) { return v; })) {
+        grid.splice(r, 1);
+        grid.unshift(new Array(COLS).fill(null));
+        cleared++;
+        r++;
+      }
+    }
+    if (cleared > 0) {
+      score += [0, 100, 300, 500, 800][cleared] * level;
+      lines += cleared;
+      level = Math.floor(lines / 10) + 1;
+      scoreEl.textContent = score;
+      linesEl.textContent = lines;
+      levelEl.textContent = level;
+    }
+    cur = next;
+    next = newPiece();
+    if (collides(cur.cells, cur.r, cur.c)) { gameOver(); return; }
+    dropIn = interval();
+  }
+
+  function gameOver() {
+    running = false;
+    cancelAnimationFrame(raf);
+    if (score > best) {
+      best = score;
+      try { localStorage.setItem('parami-tetris-best', String(best)); } catch (e) {}
+      bestEl.textContent = best;
+    }
+    overText.textContent = 'အမှတ်: ' + score + '  •  တန်း: ' + lines + '  •  အကောင်းဆုံး: ' + best;
+    over.style.display = 'block';
+  }
+
+  function step() {
+    if (!collides(cur.cells, cur.r + 1, cur.c)) cur.r++;
+    else lock();
+  }
+
+  function loop(ts) {
+    if (!running) return;
+    raf = requestAnimationFrame(loop);
+    if (!last) last = ts;
+    var dt = ts - last;
+    last = ts;
+    dropIn -= dt;
+    if (dropIn <= 0) { step(); dropIn = interval(); if (!running) return; }
+    draw();
+  }
+
+  function drawBlock(x, y, s, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, s, s);
+    ctx.fillStyle = 'rgba(255,255,255,.3)';
+    ctx.fillRect(x, y, s, 4);
+    ctx.fillRect(x, y, 4, s);
+    ctx.fillStyle = 'rgba(0,0,0,.25)';
+    ctx.fillRect(x, y + s - 4, s, 4);
+    ctx.fillRect(x + s - 4, y, 4, s);
+  }
+
+  function draw() {
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(0, 0, COLS * S, ROWS * S);
+    ctx.strokeStyle = 'rgba(255,255,255,.06)';
+    for (var gx = 0; gx <= COLS; gx++) { ctx.beginPath(); ctx.moveTo(gx * S, 0); ctx.lineTo(gx * S, ROWS * S); ctx.stroke(); }
+    for (var r = 0; r < ROWS; r++) {
+      for (var c = 0; c < COLS; c++) {
+        if (grid[r][c]) drawBlock(c * S, r * S, S, grid[r][c]);
+      }
+    }
+    cur.cells.forEach(function (p) {
+      var r = cur.r + p[0], c = cur.c + p[1];
+      if (r >= 0) drawBlock(c * S, r * S, S, cur.color);
+    });
+    // ghost
+    var gr = cur.r;
+    while (!collides(cur.cells, gr + 1, cur.c)) gr++;
+    if (gr !== cur.r) {
+      ctx.strokeStyle = 'rgba(255,255,255,.35)';
+      cur.cells.forEach(function (p) {
+        ctx.strokeRect((cur.c + p[1]) * S + 1, (gr + p[0]) * S + 1, S - 2, S - 2);
+      });
+    }
+    // next preview
+    nctx.fillStyle = '#1e293b';
+    nctx.fillRect(0, 0, 96, 96);
+    var minR = Math.min.apply(null, next.cells.map(function (p) { return p[0]; }));
+    var minC = Math.min.apply(null, next.cells.map(function (p) { return p[1]; }));
+    var maxC = Math.max.apply(null, next.cells.map(function (p) { return p[1]; }));
+    var w = (maxC - minC + 1) * 20;
+    var ox = (96 - w) / 2, oy = 28;
+    next.cells.forEach(function (p) {
+      nctx.fillStyle = next.color;
+      nctx.fillRect(ox + (p[1] - minC) * 20, oy + (p[0] - minR) * 20, 20, 20);
+    });
+  }
+
+  function moveLeft() { if (!running) return; if (!collides(cur.cells, cur.r, cur.c - 1)) { cur.c--; draw(); } }
+  function moveRight() { if (!running) return; if (!collides(cur.cells, cur.r, cur.c + 1)) { cur.c++; draw(); } }
+  function moveDown() { if (!running) return; step(); draw(); }
+  function rotate() {
+    if (!running) return;
+    var rot = rotateCells(cur.cells);
+    if (!collides(rot, cur.r, cur.c)) { cur.cells = rot; draw(); }
+    else if (!collides(rot, cur.r, cur.c - 1)) { cur.cells = rot; cur.c--; draw(); }
+    else if (!collides(rot, cur.r, cur.c + 1)) { cur.cells = rot; cur.c++; draw(); }
+  }
+  function hardDrop() {
+    if (!running) return;
+    while (!collides(cur.cells, cur.r + 1, cur.c)) cur.r++;
+    lock();
+    draw();
+  }
+
+  document.getElementById('bLeft').addEventListener('click', moveLeft);
+  document.getElementById('bRight').addEventListener('click', moveRight);
+  document.getElementById('bRot').addEventListener('click', rotate);
+  document.getElementById('bDown').addEventListener('click', moveDown);
+  document.getElementById('bDrop').addEventListener('click', hardDrop);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowLeft') moveLeft();
+    if (e.key === 'ArrowRight') moveRight();
+    if (e.key === 'ArrowDown') moveDown();
+    if (e.key === 'ArrowUp' || e.key === ' ') rotate();
+  });
+  var tsX = 0, tsY = 0;
+  cv.addEventListener('touchstart', function (e) { e.preventDefault(); tsX = e.touches[0].clientX; tsY = e.touches[0].clientY; }, { passive: false });
+  cv.addEventListener('touchend', function (e) {
+    e.preventDefault();
+    var dx = e.changedTouches[0].clientX - tsX, dy = e.changedTouches[0].clientY - tsY;
+    if (Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy)) { if (dx > 0) moveRight(); else moveLeft(); }
+    else if (dy > 30) moveDown();
+    else if (dy < -30) rotate();
+    else rotate();
+  }, { passive: false });
+  document.getElementById('again').addEventListener('click', reset);
+  reset();
+})();
+</script>
+</body>
+</html>

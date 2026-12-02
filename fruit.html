@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>အသီးခုတ် — Parami Online Game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: sans-serif; background: #451a03; color: #fff; text-align: center;
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center; }
+  h1 { font-size: 20px; margin: 10px 0 2px; }
+  .bar { display: flex; gap: 18px; font-size: 15px; margin: 6px 0; }
+  .bar b { color: #facc15; }
+  #wrap { position: relative; width: 100%; max-width: 420px; }
+  canvas { width: 100%; display: block; touch-action: none; background: linear-gradient(#7c2d12, #451a03); border-radius: 8px; }
+  .hint { font-size: 13px; color: #fed7aa; margin: 8px 14px; line-height: 1.5; }
+  .overlay { position: absolute; left: 0; right: 0; top: 34%; background: rgba(0,0,0,.82);
+    padding: 20px; border-radius: 12px; margin: 0 20px; display: none; }
+  .overlay h2 { font-size: 22px; margin-bottom: 6px; }
+  .overlay p { font-size: 15px; margin-bottom: 14px; color: #e2e8f0; }
+  button { font-size: 17px; font-weight: bold; background: #ea580c; color: #fff; border: 0;
+    border-radius: 10px; padding: 12px 26px; cursor: pointer; }
+  .back { display: block; margin: 10px 0 16px; color: #93c5fd; font-size: 14px; }
+</style>
+</head>
+<body>
+<h1>အသီးခုတ်</h1>
+<div class="bar"><span>အမှတ်: <b id="score">0</b></span><span>အကောင်းဆုံး: <b id="best">0</b></span><span>အသက်: <b id="lives">3</b></span></div>
+<div id="wrap">
+  <canvas id="cv" width="360" height="600"></canvas>
+  <div class="overlay" id="over">
+    <h2>ဂိမ်းပြီးပြီ!</h2>
+    <p id="overText"></p>
+    <button id="again">ထပ်ဆော့မည်</button>
+  </div>
+</div>
+<p class="hint">လက်နဲ့ ဖြတ်ဆွဲပြီး အသီးတွေ ခုတ် — ဗုံးကို မထိပါနဲ့, အသီး လွတ်သွားရင် အသက်လျော့မယ်</p>
+<a class="back" href="index.html">ဂိမ်းစာရင်းသို့ ပြန်သွားမည်</a>
+<script>
+(function () {
+  var cv = document.getElementById('cv');
+  var ctx = cv.getContext('2d');
+  var scoreEl = document.getElementById('score');
+  var bestEl = document.getElementById('best');
+  var livesEl = document.getElementById('lives');
+  var over = document.getElementById('over');
+  var overText = document.getElementById('overText');
+  var W = 360, H = 600, GRAV = 0.32;
+  var FRUITS = [
+    { color: '#ef4444', r: 26, name: 'ဖရဲ' },
+    { color: '#f97316', r: 24, name: 'လိမ္မော်' },
+    { color: '#eab308', r: 22, name: 'ငှက်ပျော' },
+    { color: '#22c55e', r: 24, name: 'ပန်းသီး' },
+    { color: '#a855f7', r: 22, name: 'စပျစ်' }
+  ];
+  var best = 0;
+  try { best = parseInt(localStorage.getItem('parami-fruit-best') || '0', 10) || 0; } catch (e) {}
+  bestEl.textContent = best;
+
+  var items, halves, trail, score, lives, spawnIn, running, raf, combo, comboUntil;
+
+  function reset() {
+    items = []; halves = []; trail = [];
+    score = 0; lives = 3; spawnIn = 30; running = true; combo = 0; comboUntil = 0;
+    scoreEl.textContent = '0'; livesEl.textContent = lives;
+    over.style.display = 'none';
+    loop();
+  }
+
+  function spawn() {
+    var n = 1 + (Math.random() < 0.4 ? 1 : 0) + (Math.random() < 0.15 ? 1 : 0);
+    for (var i = 0; i < n; i++) {
+      if (Math.random() < 0.16) {
+        items.push({ bomb: true, x: 40 + Math.random() * (W - 80), y: H + 30,
+          vx: (Math.random() - 0.5) * 2, vy: -(11 + Math.random() * 3), r: 24, sliced: false });
+      } else {
+        var f = FRUITS[Math.floor(Math.random() * FRUITS.length)];
+        items.push({ bomb: false, color: f.color, r: f.r, name: f.name,
+          x: 40 + Math.random() * (W - 80), y: H + 30,
+          vx: (Math.random() - 0.5) * 2, vy: -(11 + Math.random() * 3), sliced: false });
+      }
+    }
+  }
+
+  function loseLife() {
+    lives--;
+    livesEl.textContent = lives;
+    if (lives <= 0) gameOver();
+  }
+
+  function gameOver() {
+    running = false;
+    cancelAnimationFrame(raf);
+    if (score > best) {
+      best = score;
+      try { localStorage.setItem('parami-fruit-best', String(best)); } catch (e) {}
+      bestEl.textContent = best;
+    }
+    overText.textContent = 'အမှတ်: ' + score + '  •  အကောင်းဆုံး: ' + best;
+    over.style.display = 'block';
+  }
+
+  function sliceItem(it, x, y) {
+    it.sliced = true;
+    if (it.bomb) {
+      loseLife();
+      return;
+    }
+    combo++;
+    comboUntil = 40;
+    score += 10 + (combo >= 3 ? 10 : 0);
+    scoreEl.textContent = score;
+    halves.push({ x: it.x, y: it.y, vx: -2.5, vy: -3, r: it.r, color: it.color, rot: 0.4 });
+    halves.push({ x: it.x, y: it.y, vx: 2.5, vy: -3, r: it.r, color: it.color, rot: -0.4 });
+  }
+
+  function segHitsCircle(x1, y1, x2, y2, cx, cy, r) {
+    var dx = x2 - x1, dy = y2 - y1;
+    var len2 = dx * dx + dy * dy;
+    var t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((cx - x1) * dx + (cy - y1) * dy) / len2));
+    var px = x1 + t * dx, py = y1 + t * dy;
+    var ddx = cx - px, ddy = cy - py;
+    return ddx * ddx + ddy * ddy < r * r;
+  }
+
+  function loop() {
+    if (!running) return;
+    raf = requestAnimationFrame(loop);
+    if (comboUntil > 0) { comboUntil--; if (comboUntil === 0) combo = 0; }
+    spawnIn--;
+    if (spawnIn <= 0) { spawn(); spawnIn = Math.max(34, 62 - score / 25); }
+    for (var i = items.length - 1; i >= 0; i--) {
+      var it = items[i];
+      it.vy += GRAV;
+      it.x += it.vx; it.y += it.vy;
+      if (it.y > H + 60) {
+        if (!it.sliced && !it.bomb) loseLife();
+        items.splice(i, 1);
+        if (!running) return;
+      }
+    }
+    for (var h = halves.length - 1; h >= 0; h--) {
+      halves[h].vy += GRAV;
+      halves[h].x += halves[h].vx; halves[h].y += halves[h].vy;
+      if (halves[h].y > H + 40) halves.splice(h, 1);
+    }
+    // trail fade
+    for (var t = trail.length - 1; t >= 0; t--) {
+      trail[t].life--;
+      if (trail[t].life <= 0) trail.splice(t, 1);
+    }
+    // slice check: last trail segment vs items
+    if (trail.length >= 2) {
+      var a = trail[trail.length - 2], b = trail[trail.length - 1];
+      for (var j = items.length - 1; j >= 0; j--) {
+        var it2 = items[j];
+        if (!it2.sliced && segHitsCircle(a.x, a.y, b.x, b.y, it2.x, it2.y, it2.r + 6)) {
+          sliceItem(it2, b.x, b.y);
+          items.splice(j, 1);
+          if (!running) return;
+        }
+      }
+    }
+    draw();
+  }
+
+  function drawFruit(x, y, r, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.35)';
+    ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.35, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = '#166534'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + 5, y - r - 8); ctx.stroke();
+  }
+
+  function draw() {
+    var g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#7c2d12'); g.addColorStop(1, '#451a03');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    // halves
+    for (var h = 0; h < halves.length; h++) {
+      var hf = halves[h];
+      ctx.save();
+      ctx.translate(hf.x, hf.y);
+      ctx.rotate(hf.rot);
+      ctx.fillStyle = hf.color;
+      ctx.beginPath(); ctx.arc(0, 0, hf.r, -1.2, 1.2); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.75)';
+      ctx.beginPath(); ctx.arc(0, 0, hf.r * 0.8, -1.2, 1.2); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    // items
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (it.bomb) {
+        ctx.fillStyle = '#1c1917';
+        ctx.beginPath(); ctx.arc(it.x, it.y, it.r, 0, 6.283); ctx.fill();
+        ctx.fillStyle = '#facc15';
+        ctx.font = 'bold 15px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('ဗုံး', it.x, it.y);
+        ctx.strokeStyle = '#f97316'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(it.x, it.y - it.r); ctx.lineTo(it.x + 6, it.y - it.r - 10); ctx.stroke();
+      } else {
+        drawFruit(it.x, it.y, it.r, it.color);
+      }
+    }
+    // trail
+    if (trail.length >= 2) {
+      ctx.lineCap = 'round';
+      for (var t = 1; t < trail.length; t++) {
+        ctx.strokeStyle = 'rgba(255,255,255,' + (trail[t].life / 12) + ')';
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(trail[t - 1].x, trail[t - 1].y); ctx.lineTo(trail[t].x, trail[t].y); ctx.stroke();
+      }
+    }
+    if (combo >= 3) {
+      ctx.fillStyle = '#facc15';
+      ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('Combo x' + combo + '!', W / 2, 30);
+    }
+  }
+
+  function toGame(clientX, clientY) {
+    var r = cv.getBoundingClientRect();
+    return { x: (clientX - r.left) * (W / r.width), y: (clientY - r.top) * (H / r.height) };
+  }
+  var swiping = false;
+  cv.addEventListener('touchstart', function (e) {
+    e.preventDefault();
+    var p = toGame(e.touches[0].clientX, e.touches[0].clientY);
+    trail.push({ x: p.x, y: p.y, life: 12 });
+    swiping = true;
+  }, { passive: false });
+  cv.addEventListener('touchmove', function (e) {
+    e.preventDefault();
+    if (!swiping) return;
+    var p = toGame(e.touches[0].clientX, e.touches[0].clientY);
+    trail.push({ x: p.x, y: p.y, life: 12 });
+  }, { passive: false });
+  cv.addEventListener('touchend', function (e) { e.preventDefault(); swiping = false; }, { passive: false });
+  cv.addEventListener('mousedown', function (e) {
+    var p = toGame(e.clientX, e.clientY);
+    trail.push({ x: p.x, y: p.y, life: 12 });
+    swiping = true;
+  });
+  cv.addEventListener('mousemove', function (e) {
+    if (!swiping) return;
+    var p = toGame(e.clientX, e.clientY);
+    trail.push({ x: p.x, y: p.y, life: 12 });
+  });
+  cv.addEventListener('mouseup', function () { swiping = false; });
+  document.getElementById('again').addEventListener('click', reset);
+  reset();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>အာကာသပစ် — Parami Online Game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: sans-serif; background: #0b1026; color: #fff; text-align: center;
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center; }
+  h1 { font-size: 20px; margin: 10px 0 2px; }
+  .bar { display: flex; gap: 16px; font-size: 15px; margin: 6px 0; }
+  .bar b { color: #facc15; }
+  #wrap { position: relative; width: 100%; max-width: 420px; }
+  canvas { width: 100%; display: block; touch-action: none; background: #0b1026; border-radius: 8px; }
+  .hint { font-size: 13px; color: #94a3b8; margin: 8px 0; }
+  .overlay { position: absolute; left: 0; right: 0; top: 34%; background: rgba(0,0,0,.8);
+    padding: 20px; border-radius: 12px; margin: 0 20px; display: none; }
+  .overlay h2 { font-size: 22px; margin-bottom: 6px; }
+  .overlay p { font-size: 15px; margin-bottom: 14px; color: #e2e8f0; }
+  button { font-size: 17px; font-weight: bold; background: #7c3aed; color: #fff; border: 0;
+    border-radius: 10px; padding: 12px 26px; cursor: pointer; }
+  .back { display: block; margin: 10px 0 16px; color: #93c5fd; font-size: 14px; }
+</style>
+</head>
+<body>
+<h1>အာကာသပစ်</h1>
+<div class="bar"><span>အမှတ်: <b id="score">0</b></span><span>အကောင်းဆုံး: <b id="best">0</b></span><span>အသက်: <b id="lives">3</b></span></div>
+<div id="wrap">
+  <canvas id="cv" width="360" height="600"></canvas>
+  <div class="overlay" id="over">
+    <h2>ဂိမ်းပြီးပြီ!</h2>
+    <p id="overText"></p>
+    <button id="again">ထပ်ဆော့မည်</button>
+  </div>
+</div>
+<p class="hint">လက်နဲ့ ဆွဲပြီး ယာဉ်ကို ရွှေ့ပါ — သေနတ်က အလိုလို ပစ်မယ်</p>
+<a class="back" href="index.html">ဂိမ်းစာရင်းသို့ ပြန်သွားမည်</a>
+<script>
+(function () {
+  var cv = document.getElementById('cv');
+  var ctx = cv.getContext('2d');
+  var scoreEl = document.getElementById('score');
+  var bestEl = document.getElementById('best');
+  var livesEl = document.getElementById('lives');
+  var over = document.getElementById('over');
+  var overText = document.getElementById('overText');
+  var W = 360, H = 600;
+  var best = 0;
+  try { best = parseInt(localStorage.getItem('parami-shooter-best') || '0', 10) || 0; } catch (e) {}
+  bestEl.textContent = best;
+
+  var player, bullets, ebullets, enemies, stars, powerups, parts;
+  var score, lives, kills, level, fireIn, spawnIn, running, raf, px, py, doubleUntil, now;
+
+  function reset() {
+    player = { x: W / 2, y: H - 90, r: 16 };
+    bullets = []; ebullets = []; enemies = []; powerups = []; parts = [];
+    stars = [];
+    for (var i = 0; i < 70; i++) stars.push({ x: Math.random() * W, y: Math.random() * H, s: Math.random() * 1.6 + 0.4 });
+    score = 0; lives = 3; kills = 0; level = 1; fireIn = 0; spawnIn = 50;
+    running = true; px = player.x; py = player.y; doubleUntil = 0; now = 0;
+    livesEl.textContent = lives; scoreEl.textContent = '0';
+    over.style.display = 'none';
+    loop();
+  }
+
+  function spawnEnemy() {
+    var hp = Math.random() < Math.min(0.45, level * 0.06) ? 2 : 1;
+    enemies.push({
+      x: 30 + Math.random() * (W - 60), y: -30, r: hp === 2 ? 20 : 15,
+      hp: hp, vy: 1.1 + Math.random() * 0.9 + level * 0.12,
+      vx: (Math.random() - 0.5) * 1.2, t: Math.random() * 6.28,
+      shootIn: 90 + Math.random() * 120
+    });
+  }
+
+  function explode(x, y, color) {
+    for (var i = 0; i < 12; i++) {
+      parts.push({ x: x, y: y, vx: (Math.random() - 0.5) * 5, vy: (Math.random() - 0.5) * 5,
+        life: 22, color: color });
+    }
+  }
+
+  function dist(a, b) { var dx = a.x - b.x, dy = a.y - b.y; return Math.sqrt(dx * dx + dy * dy); }
+
+  function loop() {
+    if (!running) return;
+    raf = requestAnimationFrame(loop);
+    now++;
+    // stars drift
+    for (var s = 0; s < stars.length; s++) {
+      stars[s].y += stars[s].s;
+      if (stars[s].y > H) { stars[s].y = 0; stars[s].x = Math.random() * W; }
+    }
+    // player follows finger
+    player.x += (px - player.x) * 0.35;
+    player.y += (py - player.y) * 0.35;
+    player.x = Math.max(18, Math.min(W - 18, player.x));
+    player.y = Math.max(H * 0.45, Math.min(H - 40, player.y));
+    // auto fire
+    fireIn--;
+    if (fireIn <= 0) {
+      fireIn = 13;
+      var dbl = now < doubleUntil;
+      bullets.push({ x: player.x, y: player.y - 20, vy: -9, r: 4 });
+      if (dbl) {
+        bullets.push({ x: player.x - 12, y: player.y - 12, vy: -9, r: 4 });
+        bullets.push({ x: player.x + 12, y: player.y - 12, vy: -9, r: 4 });
+      }
+    }
+    // spawn
+    spawnIn--;
+    if (spawnIn <= 0) { spawnEnemy(); spawnIn = Math.max(24, 62 - level * 5); }
+    // bullets
+    for (var i = bullets.length - 1; i >= 0; i--) {
+      bullets[i].y += bullets[i].vy;
+      if (bullets[i].y < -10) bullets.splice(i, 1);
+    }
+    // enemies
+    for (var j = enemies.length - 1; j >= 0; j--) {
+      var e = enemies[j];
+      e.t += 0.05;
+      e.y += e.vy;
+      e.x += Math.sin(e.t) * 0.8 + e.vx;
+      e.x = Math.max(16, Math.min(W - 16, e.x));
+      e.shootIn--;
+      if (e.shootIn <= 0 && e.y > 0 && e.y < H * 0.55) {
+        e.shootIn = 110 + Math.random() * 90;
+        ebullets.push({ x: e.x, y: e.y + e.r, vy: 3.4, r: 4 });
+      }
+      if (e.y > H + 30) { enemies.splice(j, 1); continue; }
+      // hit by bullet?
+      for (var k = bullets.length - 1; k >= 0; k--) {
+        if (dist(bullets[k], e) < e.r + bullets[k].r) {
+          bullets.splice(k, 1);
+          e.hp--;
+          if (e.hp <= 0) {
+            explode(e.x, e.y, '#f97316');
+            enemies.splice(j, 1);
+            score += e.r >= 20 ? 20 : 10;
+            kills++;
+            if (kills % 10 === 0) level++;
+            if (Math.random() < 0.08) powerups.push({ x: e.x, y: e.y, vy: 1.6, r: 11 });
+            scoreEl.textContent = score;
+          }
+          break;
+        }
+      }
+      if (j >= enemies.length) continue;
+      // crash into player?
+      if (dist(e, player) < e.r + player.r - 4) {
+        explode(e.x, e.y, '#f97316');
+        enemies.splice(j, 1);
+        hitPlayer();
+      }
+    }
+    // enemy bullets
+    for (var m = ebullets.length - 1; m >= 0; m--) {
+      ebullets[m].y += ebullets[m].vy;
+      if (ebullets[m].y > H + 10) { ebullets.splice(m, 1); continue; }
+      if (dist(ebullets[m], player) < player.r + ebullets[m].r - 3) {
+        ebullets.splice(m, 1);
+        hitPlayer();
+      }
+    }
+    // powerups
+    for (var p = powerups.length - 1; p >= 0; p--) {
+      powerups[p].y += powerups[p].vy;
+      if (powerups[p].y > H + 16) { powerups.splice(p, 1); continue; }
+      if (dist(powerups[p], player) < player.r + powerups[p].r) {
+        powerups.splice(p, 1);
+        doubleUntil = now + 600;
+      }
+    }
+    // particles
+    for (var q = parts.length - 1; q >= 0; q--) {
+      parts[q].x += parts[q].vx; parts[q].y += parts[q].vy; parts[q].life--;
+      if (parts[q].life <= 0) parts.splice(q, 1);
+    }
+    draw();
+  }
+
+  function hitPlayer() {
+    explode(player.x, player.y, '#38bdf8');
+    lives--;
+    livesEl.textContent = lives;
+    if (lives <= 0) gameOver();
+  }
+
+  function gameOver() {
+    running = false;
+    cancelAnimationFrame(raf);
+    if (score > best) {
+      best = score;
+      try { localStorage.setItem('parami-shooter-best', String(best)); } catch (e) {}
+      bestEl.textContent = best;
+    }
+    overText.textContent = 'အမှတ်: ' + score + '  •  အကောင်းဆုံး: ' + best + '  •  အဆင့်: ' + level;
+    over.style.display = 'block';
+  }
+
+  function draw() {
+    ctx.fillStyle = '#0b1026';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#e2e8f0';
+    for (var i = 0; i < stars.length; i++) ctx.fillRect(stars[i].x, stars[i].y, 2, 2);
+    // powerups
+    for (var p = 0; p < powerups.length; p++) {
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath(); ctx.arc(powerups[p].x, powerups[p].y, powerups[p].r, 0, 6.283); ctx.fill();
+      ctx.fillStyle = '#0b1026';
+      ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('P', powerups[p].x, powerups[p].y + 1);
+    }
+    // enemies
+    for (var j = 0; j < enemies.length; j++) {
+      var e = enemies[j];
+      ctx.fillStyle = e.hp === 2 ? '#dc2626' : '#f97316';
+      ctx.beginPath();
+      ctx.moveTo(e.x, e.y + e.r);
+      ctx.lineTo(e.x - e.r, e.y - e.r * 0.7);
+      ctx.lineTo(e.x + e.r, e.y - e.r * 0.7);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath(); ctx.arc(e.x, e.y - 2, e.r * 0.4, 0, 6.283); ctx.fill();
+    }
+    // enemy bullets
+    ctx.fillStyle = '#f87171';
+    for (var m = 0; m < ebullets.length; m++) {
+      ctx.beginPath(); ctx.arc(ebullets[m].x, ebullets[m].y, ebullets[m].r, 0, 6.283); ctx.fill();
+    }
+    // player bullets
+    ctx.fillStyle = '#facc15';
+    for (var k = 0; k < bullets.length; k++) {
+      ctx.fillRect(bullets[k].x - 2, bullets[k].y - 8, 4, 12);
+    }
+    // player ship
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.moveTo(player.x, player.y - 18);
+    ctx.lineTo(player.x - 15, player.y + 14);
+    ctx.lineTo(player.x, player.y + 6);
+    ctx.lineTo(player.x + 15, player.y + 14);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath(); ctx.arc(player.x, player.y - 2, 5, 0, 6.283); ctx.fill();
+    // particles
+    for (var q = 0; q < parts.length; q++) {
+      ctx.globalAlpha = parts[q].life / 22;
+      ctx.fillStyle = parts[q].color;
+      ctx.fillRect(parts[q].x - 2, parts[q].y - 2, 4, 4);
+    }
+    ctx.globalAlpha = 1;
+    if (now < doubleUntil) {
+      ctx.fillStyle = '#facc15';
+      ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.fillText('နှစ်ဆ ပစ် — ON', 8, 8);
+    }
+  }
+
+  function toGame(clientX, clientY) {
+    var r = cv.getBoundingClientRect();
+    return { x: (clientX - r.left) * (W / r.width), y: (clientY - r.top) * (H / r.height) };
+  }
+  cv.addEventListener('touchstart', function (e) { e.preventDefault(); var p = toGame(e.touches[0].clientX, e.touches[0].clientY); px = p.x; py = p.y; }, { passive: false });
+  cv.addEventListener('touchmove', function (e) { e.preventDefault(); var p = toGame(e.touches[0].clientX, e.touches[0].clientY); px = p.x; py = p.y; }, { passive: false });
+  cv.addEventListener('mousedown', function (e) { var p = toGame(e.clientX, e.clientY); px = p.x; py = p.y; });
+  cv.addEventListener('mousemove', function (e) { if (e.buttons) { var p = toGame(e.clientX, e.clientY); px = p.x; py = p.y; } });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowLeft') px = player.x - 40;
+    if (e.key === 'ArrowRight') px = player.x + 40;
+    if (e.key === 'ArrowUp') py = player.y - 30;
+    if (e.key === 'ArrowDown') py = player.y + 30;
+  });
+  document.getElementById('again').addEventListener('click', reset);
+  reset();
+})();
+</script>
+</body>
+</html>

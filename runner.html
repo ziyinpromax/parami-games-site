@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>အပြေးဂိမ်း — Parami Online Game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: sans-serif; background: #0c4a6e; color: #fff; text-align: center;
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center; }
+  h1 { font-size: 20px; margin: 10px 0 2px; }
+  .bar { display: flex; gap: 18px; font-size: 15px; margin: 6px 0; }
+  .bar b { color: #facc15; }
+  #wrap { position: relative; width: 100%; max-width: 420px; }
+  canvas { width: 100%; display: block; touch-action: none; background: #7dd3fc; border-radius: 8px; }
+  .hint { font-size: 13px; color: #bae6fd; margin: 8px 0; }
+  .overlay { position: absolute; left: 0; right: 0; top: 34%; background: rgba(0,0,0,.8);
+    padding: 20px; border-radius: 12px; margin: 0 20px; display: none; }
+  .overlay h2 { font-size: 22px; margin-bottom: 6px; }
+  .overlay p { font-size: 15px; margin-bottom: 14px; color: #e2e8f0; }
+  button { font-size: 17px; font-weight: bold; background: #0284c7; color: #fff; border: 0;
+    border-radius: 10px; padding: 12px 26px; cursor: pointer; }
+  .back { display: block; margin: 10px 0 16px; color: #93c5fd; font-size: 14px; }
+</style>
+</head>
+<body>
+<h1>အပြေးဂိမ်း</h1>
+<div class="bar"><span>အမှတ်: <b id="score">0</b></span><span>အကောင်းဆုံး: <b id="best">0</b></span><span>ဒင်္ဂါး: <b id="coins">0</b></span></div>
+<div id="wrap">
+  <canvas id="cv" width="360" height="600"></canvas>
+  <div class="overlay" id="over">
+    <h2>ဂိမ်းပြီးပြီ!</h2>
+    <p id="overText"></p>
+    <button id="again">ထပ်ဆော့မည်</button>
+  </div>
+</div>
+<p class="hint">အပေါ် ဆွဲရင် ခုန် — အောက် ဆွဲရင် ဝပ် — ထိရင် ပြေးပါ</p>
+<a class="back" href="index.html">ဂိမ်းစာရင်းသို့ ပြန်သွားမည်</a>
+<script>
+(function () {
+  var cv = document.getElementById('cv');
+  var ctx = cv.getContext('2d');
+  var scoreEl = document.getElementById('score');
+  var bestEl = document.getElementById('best');
+  var coinsEl = document.getElementById('coins');
+  var over = document.getElementById('over');
+  var overText = document.getElementById('overText');
+  var W = 360, H = 600, GROUND = 500;
+  var best = 0;
+  try { best = parseInt(localStorage.getItem('parami-runner-best') || '0', 10) || 0; } catch (e) {}
+  bestEl.textContent = best;
+
+  var py, vy, sliding, slideUntil, speed, score, coins, obs, coinList, clouds, spawnIn, coinIn, dist, running, raf, now, runPhase;
+
+  function reset() {
+    py = GROUND; vy = 0; sliding = false; slideUntil = 0;
+    speed = 5; score = 0; coins = 0; obs = []; coinList = []; clouds = [];
+    for (var i = 0; i < 5; i++) clouds.push({ x: Math.random() * W, y: 30 + Math.random() * 120, s: 0.6 + Math.random() * 0.8 });
+    spawnIn = 70; coinIn = 40; dist = 0; running = true; now = 0; runPhase = 0;
+    coinsEl.textContent = '0'; scoreEl.textContent = '0';
+    over.style.display = 'none';
+    loop();
+  }
+
+  function spawnObs() {
+    var kind = Math.random();
+    var x = W + 40;
+    if (kind < 0.45) {
+      obs.push({ x: x, y: GROUND - 34, w: 30, h: 34, type: 'low' }); // jump over
+    } else if (kind < 0.75) {
+      obs.push({ x: x, y: GROUND - 96, w: 34, h: 96, type: 'high' }); // slide under (gap below)
+    } else {
+      obs.push({ x: x, y: GROUND - 60, w: 30, h: 60, type: 'block' }); // jump over
+    }
+  }
+
+  function spawnCoins() {
+    var n = 5;
+    var baseY = GROUND - 70 - Math.floor(Math.random() * 60);
+    for (var i = 0; i < n; i++) {
+      coinList.push({ x: W + 40 + i * 30, y: baseY - Math.sin(i / (n - 1) * 3.14) * 40, r: 11, got: false });
+    }
+  }
+
+  function jump() {
+    if (py === GROUND && running) { vy = -16.5; sliding = false; }
+  }
+  function slide() {
+    if (py === GROUND && running) { sliding = true; slideUntil = now + 32; }
+  }
+
+  function charBox() {
+    var h = sliding ? 26 : 52;
+    var top = py - h;
+    return { x: 58, y: top, w: 34, h: h };
+  }
+
+  function loop() {
+    if (!running) return;
+    raf = requestAnimationFrame(loop);
+    now++;
+    speed = Math.min(11, 5 + dist / 1400);
+    dist += speed;
+    score = Math.floor(dist / 10) + coins * 10;
+    if (now % 5 === 0) scoreEl.textContent = score;
+    runPhase += speed * 0.06;
+    // gravity
+    vy += 0.9;
+    py += vy;
+    if (py >= GROUND) { py = GROUND; vy = 0; }
+    if (sliding && now > slideUntil) sliding = false;
+    // clouds
+    for (var c = 0; c < clouds.length; c++) {
+      clouds[c].x -= speed * 0.3;
+      if (clouds[c].x < -70) { clouds[c].x = W + 40; clouds[c].y = 30 + Math.random() * 120; }
+    }
+    // obstacles
+    spawnIn--;
+    if (spawnIn <= 0) { spawnObs(); spawnIn = Math.max(52, 110 - dist / 60); }
+    for (var i = obs.length - 1; i >= 0; i--) {
+      obs[i].x -= speed;
+      if (obs[i].x < -60) { obs.splice(i, 1); continue; }
+      var b = charBox();
+      var o = obs[i];
+      var hitY = (o.type === 'high') ? (b.y + b.h > o.y + o.h) : true;
+      if (hitY && b.x + b.w > o.x + 4 && b.x < o.x + o.w - 4 && b.y + b.h > o.y + 4 && b.y < o.y + o.h - 4) {
+        gameOver(); return;
+      }
+    }
+    // coins
+    coinIn--;
+    if (coinIn <= 0) { spawnCoins(); coinIn = 130 + Math.floor(Math.random() * 80); }
+    var cb = charBox();
+    for (var j = coinList.length - 1; j >= 0; j--) {
+      var cn = coinList[j];
+      cn.x -= speed;
+      if (cn.x < -20) { coinList.splice(j, 1); continue; }
+      var dx = (cn.x - (cb.x + cb.w / 2)), dy = (cn.y - (cb.y + cb.h / 2));
+      if (dx * dx + dy * dy < 34 * 34) {
+        coinList.splice(j, 1);
+        coins++;
+        coinsEl.textContent = coins;
+      }
+    }
+    draw();
+  }
+
+  function draw() {
+    // sky
+    var g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#7dd3fc'); g.addColorStop(0.75, '#bae6fd'); g.addColorStop(1, '#fef9c3');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    // clouds
+    ctx.fillStyle = 'rgba(255,255,255,.9)';
+    for (var c = 0; c < clouds.length; c++) {
+      var cl = clouds[c];
+      ctx.beginPath();
+      ctx.ellipse(cl.x, cl.y, 34 * cl.s, 14 * cl.s, 0, 0, 6.283);
+      ctx.ellipse(cl.x + 22 * cl.s, cl.y + 4, 24 * cl.s, 11 * cl.s, 0, 0, 6.283);
+      ctx.fill();
+    }
+    // sun
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath(); ctx.arc(W - 52, 52, 26, 0, 6.283); ctx.fill();
+    // ground
+    ctx.fillStyle = '#65a30d'; ctx.fillRect(0, GROUND, W, H - GROUND);
+    ctx.fillStyle = '#4d7c0f'; ctx.fillRect(0, GROUND, W, 8);
+    ctx.fillStyle = '#3f6212';
+    for (var gx = -((dist | 0) % 60); gx < W; gx += 60) ctx.fillRect(gx, GROUND + 26, 26, 6);
+    // coins
+    for (var j = 0; j < coinList.length; j++) {
+      var cn = coinList[j];
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath(); ctx.arc(cn.x, cn.y, cn.r, 0, 6.283); ctx.fill();
+      ctx.strokeStyle = '#a16207'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(cn.x, cn.y, cn.r - 3, 0, 6.283); ctx.stroke();
+    }
+    // obstacles
+    for (var i = 0; i < obs.length; i++) {
+      var o = obs[i];
+      if (o.type === 'low') {
+        ctx.fillStyle = '#dc2626';
+        ctx.beginPath();
+        ctx.moveTo(o.x, o.y + o.h); ctx.lineTo(o.x + o.w / 2, o.y); ctx.lineTo(o.x + o.w, o.y + o.h);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#991b1b';
+        ctx.fillRect(o.x, o.y + o.h - 6, o.w, 6);
+      } else if (o.type === 'high') {
+        ctx.fillStyle = '#7c3aed';
+        ctx.fillRect(o.x, o.y, o.w, o.h);
+        ctx.fillStyle = '#4c1d95';
+        ctx.fillRect(o.x, o.y + o.h - 10, o.w, 10);
+        ctx.fillStyle = '#facc15';
+        ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('ဝပ်', o.x + o.w / 2, o.y + 16);
+      } else {
+        ctx.fillStyle = '#92400e';
+        ctx.fillRect(o.x, o.y, o.w, o.h);
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(o.x, o.y, o.w, 8);
+        ctx.fillRect(o.x, o.y + 24, o.w, 4);
+      }
+    }
+    // character
+    var b = charBox();
+    var legSwing = Math.sin(runPhase) * 10;
+    ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+    if (py < GROUND) { // mid-air: legs tucked
+      ctx.beginPath(); ctx.moveTo(b.x + 10, b.y + b.h - 12); ctx.lineTo(b.x + 4, b.y + b.h - 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(b.x + 24, b.y + b.h - 12); ctx.lineTo(b.x + 30, b.y + b.h - 2); ctx.stroke();
+    } else if (sliding) {
+      ctx.beginPath(); ctx.moveTo(b.x + 6, b.y + b.h - 8); ctx.lineTo(b.x + 32, b.y + b.h - 8); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.moveTo(b.x + 12, b.y + b.h - 16); ctx.lineTo(b.x + 12 + legSwing, b.y + b.h); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(b.x + 22, b.y + b.h - 16); ctx.lineTo(b.x + 22 - legSwing, b.y + b.h); ctx.stroke();
+    }
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(b.x + 6, b.y + 12, 22, b.h - 24);
+    ctx.fillStyle = '#fca5a5';
+    ctx.beginPath(); ctx.arc(b.x + 17, b.y + 6, 11, 0, 6.283); ctx.fill();
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath(); ctx.arc(b.x + 17, b.y + 2, 12, 3.14, 6.283); ctx.fill(); // cap
+    ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(b.x + 26, b.y + 18); ctx.lineTo(b.x + 34, b.y + 10 + legSwing * 0.5); ctx.stroke();
+  }
+
+  function gameOver() {
+    running = false;
+    cancelAnimationFrame(raf);
+    if (score > best) {
+      best = score;
+      try { localStorage.setItem('parami-runner-best', String(best)); } catch (e) {}
+      bestEl.textContent = best;
+    }
+    overText.textContent = 'အမှတ်: ' + score + '  •  ဒင်္ဂါး: ' + coins + '  •  အကောင်းဆုံး: ' + best;
+    over.style.display = 'block';
+  }
+
+  var tsX = 0, tsY = 0;
+  cv.addEventListener('touchstart', function (e) { e.preventDefault(); tsX = e.touches[0].clientX; tsY = e.touches[0].clientY; }, { passive: false });
+  cv.addEventListener('touchend', function (e) {
+    e.preventDefault();
+    var dx = e.changedTouches[0].clientX - tsX, dy = e.changedTouches[0].clientY - tsY;
+    if (Math.abs(dy) > 24 && Math.abs(dy) > Math.abs(dx)) { if (dy < 0) jump(); else slide(); }
+    else jump();
+  }, { passive: false });
+  cv.addEventListener('mousedown', function (e) { jump(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowUp' || e.key === ' ') jump();
+    if (e.key === 'ArrowDown') slide();
+  });
+  document.getElementById('again').addEventListener('click', reset);
+  reset();
+})();
+</script>
+</body>
+</html>

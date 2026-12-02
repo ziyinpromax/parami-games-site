@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Penalty ဘောလုံး — Parami Online Game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: sans-serif; background: #14532d; color: #fff; text-align: center;
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center; }
+  h1 { font-size: 20px; margin: 10px 0 2px; }
+  .bar { display: flex; gap: 18px; font-size: 15px; margin: 6px 0; }
+  .bar b { color: #facc15; }
+  #msg { font-size: 18px; font-weight: bold; min-height: 26px; margin: 4px 0; color: #fef08a; }
+  #wrap { position: relative; width: 100%; max-width: 420px; }
+  canvas { width: 100%; display: block; touch-action: none; background: #16a34a; border-radius: 8px; }
+  .hint { font-size: 13px; color: #bbf7d0; margin: 8px 14px; line-height: 1.5; }
+  .overlay { position: absolute; left: 0; right: 0; top: 34%; background: rgba(0,0,0,.82);
+    padding: 20px; border-radius: 12px; margin: 0 20px; display: none; }
+  .overlay h2 { font-size: 22px; margin-bottom: 6px; }
+  .overlay p { font-size: 15px; margin-bottom: 14px; color: #e2e8f0; }
+  button { font-size: 17px; font-weight: bold; background: #16a34a; color: #fff; border: 0;
+    border-radius: 10px; padding: 12px 26px; cursor: pointer; }
+  .back { display: block; margin: 10px 0 16px; color: #93c5fd; font-size: 14px; }
+</style>
+</head>
+<body>
+<h1>Penalty ဘောလုံး</h1>
+<div class="bar"><span>ကန်ချက်: <b id="kick">0/5</b></span><span>ဂိုး: <b id="goals">0</b></span><span>အကောင်းဆုံး: <b id="best">0</b></span></div>
+<div id="msg">ဘောလုံးကို ဆွဲပြီး ဂိုးဘက် လွှတ်ပါ</div>
+<div id="wrap">
+  <canvas id="cv" width="360" height="520"></canvas>
+  <div class="overlay" id="over">
+    <h2>ပွဲပြီးပြီ!</h2>
+    <p id="overText"></p>
+    <button id="again">ထပ်ဆော့မည်</button>
+  </div>
+</div>
+<p class="hint">လက်နဲ့ ဘောလုံးကို ဆွဲပြီး ဂိုးထောင့်ဘက် လွှတ်ပါ — ဂိုးသမား ခုန်ကာကွယ်မယ်</p>
+<a class="back" href="index.html">ဂိမ်းစာရင်းသို့ ပြန်သွားမည်</a>
+<script>
+(function () {
+  var cv = document.getElementById('cv');
+  var ctx = cv.getContext('2d');
+  var kickEl = document.getElementById('kick');
+  var goalsEl = document.getElementById('goals');
+  var bestEl = document.getElementById('best');
+  var msgEl = document.getElementById('msg');
+  var over = document.getElementById('over');
+  var overText = document.getElementById('overText');
+  var W = 360, H = 520;
+  var GOAL = { x0: 80, x1: 280, y: 110 };
+  var BALL = { x: 180, y: 440 };
+  var best = 0;
+  try { best = parseInt(localStorage.getItem('parami-soccer-best') || '0', 10) || 0; } catch (e) {}
+  bestEl.textContent = best;
+
+  var kicks, goals, keeperX, keeperTarget, keeperDive, ball, flying, drag, aiming, done, raf;
+
+  function reset() {
+    kicks = 0; goals = 0; done = false;
+    keeperX = 180; keeperTarget = 180; keeperDive = false;
+    ball = { x: BALL.x, y: BALL.y, r: 16, tx: 0, ty: 0, t: 0, active: false };
+    flying = false; drag = null; aiming = false;
+    kickEl.textContent = '0/5'; goalsEl.textContent = '0';
+    msgEl.textContent = 'ဘောလုံးကို ဆွဲပြီး ဂိုးဘက် လွှတ်ပါ';
+    over.style.display = 'none';
+    draw();
+  }
+
+  function startKick(tx, ty) {
+    if (flying || done) return;
+    // clamp target inside/near goal area
+    tx = Math.max(40, Math.min(W - 40, tx));
+    ty = Math.max(40, Math.min(300, ty));
+    ball.tx = tx; ball.ty = ty; ball.t = 0; ball.active = true;
+    flying = true; aiming = false;
+    // keeper dives: picks a target biased toward the ball but with error
+    var err = (Math.random() - 0.5) * 130;
+    keeperTarget = Math.max(GOAL.x0 + 10, Math.min(GOAL.x1 - 10, tx + err));
+    keeperDive = true;
+    kicks++;
+    kickEl.textContent = kicks + '/5';
+    msgEl.textContent = '...';
+    loop();
+  }
+
+  function loop() {
+    if (!flying) return;
+    raf = requestAnimationFrame(loop);
+    ball.t += 0.045;
+    var t = Math.min(1, ball.t);
+    var e = t * t * (3 - 2 * t);
+    ball.x = BALL.x + (ball.tx - BALL.x) * e;
+    ball.y = BALL.y + (ball.ty - BALL.y) * e;
+    ball.r = 16 - 6 * e;
+    if (keeperDive) {
+      keeperX += (keeperTarget - keeperX) * 0.12;
+    }
+    if (t >= 1) {
+      flying = false;
+      cancelAnimationFrame(raf);
+      judge();
+    }
+    draw();
+  }
+
+  function judge() {
+    var tx = ball.tx, ty = ball.ty;
+    var inMouth = tx > GOAL.x0 + 4 && tx < GOAL.x1 - 4 && ty < GOAL.y + 70;
+    var post = Math.abs(tx - GOAL.x0) < 10 || Math.abs(tx - GOAL.x1) < 10;
+    var saved = inMouth && Math.abs(tx - keeperX) < 46;
+    if (post && inMouth) {
+      msgEl.textContent = 'ဂိုးတိုင်ထိသွားပြီ!';
+    } else if (!inMouth) {
+      msgEl.textContent = 'လွဲသွားပြီ!';
+    } else if (saved) {
+      msgEl.textContent = 'ဂိုးသမား ကာကွယ်လိုက်ပြီ!';
+    } else {
+      goals++;
+      goalsEl.textContent = goals;
+      msgEl.textContent = 'ဂိုး!';
+    }
+    ball.active = false;
+    setTimeout(function () {
+      if (kicks >= 5) endGame();
+      else {
+        ball.x = BALL.x; ball.y = BALL.y; ball.r = 16;
+        keeperX = 180; keeperTarget = 180; keeperDive = false;
+        msgEl.textContent = 'ဘောလုံးကို ဆွဲပြီး ဂိုးဘက် လွှတ်ပါ';
+        draw();
+      }
+    }, 1100);
+  }
+
+  function endGame() {
+    done = true;
+    if (goals > best) {
+      best = goals;
+      try { localStorage.setItem('parami-soccer-best', String(best)); } catch (e) {}
+      bestEl.textContent = best;
+    }
+    overText.textContent = '၅ ကန်မှာ ' + goals + ' ဂိုး သွင်းနိုင်တယ်  •  အကောင်းဆုံး: ' + best + ' ဂိုး';
+    over.style.display = 'block';
+  }
+
+  function draw() {
+    // field
+    ctx.fillStyle = '#16a34a';
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 3;
+    for (var i = 0; i < 6; i++) {
+      ctx.beginPath(); ctx.moveTo(0, 90 + i * 80); ctx.lineTo(W, 90 + i * 80); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke();
+    // penalty box
+    ctx.strokeStyle = 'rgba(255,255,255,.85)';
+    ctx.strokeRect(60, 60, 240, 120);
+    ctx.beginPath(); ctx.arc(180, 300, 60, 0, 6.283); ctx.stroke();
+    // goal
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(GOAL.x0 - 6, 40, 8, 76);
+    ctx.fillRect(GOAL.x1 - 2, 40, 8, 76);
+    ctx.fillRect(GOAL.x0 - 6, 40, GOAL.x1 - GOAL.x0 + 14, 8);
+    ctx.fillStyle = 'rgba(255,255,255,.18)';
+    ctx.fillRect(GOAL.x0, 48, GOAL.x1 - GOAL.x0, 62);
+    // net lines
+    ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1;
+    for (var nx = GOAL.x0; nx <= GOAL.x1; nx += 20) {
+      ctx.beginPath(); ctx.moveTo(nx, 48); ctx.lineTo(nx, 110); ctx.stroke();
+    }
+    // keeper
+    var kx = keeperX, ky = 92;
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(kx - 13, ky - 14, 26, 30); // body
+    ctx.fillStyle = '#fca5a5';
+    ctx.beginPath(); ctx.arc(kx, ky - 20, 10, 0, 6.283); ctx.fill(); // head
+    ctx.strokeStyle = '#facc15'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+    var reach = keeperDive ? 26 : 12;
+    ctx.beginPath(); ctx.moveTo(kx - 12, ky - 8); ctx.lineTo(kx - reach, ky - 18); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(kx + 12, ky - 8); ctx.lineTo(kx + reach, ky - 18); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(kx - 7, ky + 16); ctx.lineTo(kx - 10, ky + 32); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(kx + 7, ky + 16); ctx.lineTo(kx + 10, ky + 32); ctx.stroke();
+    // aim arrow
+    if (aiming && drag) {
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
+      ctx.beginPath(); ctx.moveTo(BALL.x, BALL.y); ctx.lineTo(drag.x, drag.y); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(drag.x, drag.y, 6, 0, 6.283); ctx.fill();
+    }
+    // ball
+    if (!done || ball.active) {
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, 6.283); ctx.fill();
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r * 0.35, 0, 6.283); ctx.fill();
+      ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r * 0.7, 0, 6.283); ctx.stroke();
+    }
+    // penalty spot
+    ctx.fillStyle = 'rgba(255,255,255,.7)';
+    ctx.beginPath(); ctx.arc(BALL.x, BALL.y, 4, 0, 6.283); ctx.fill();
+  }
+
+  function toGame(clientX, clientY) {
+    var r = cv.getBoundingClientRect();
+    return { x: (clientX - r.left) * (W / r.width), y: (clientY - r.top) * (H / r.height) };
+  }
+  cv.addEventListener('touchstart', function (e) {
+    e.preventDefault();
+    if (flying || done) return;
+    var p = toGame(e.touches[0].clientX, e.touches[0].clientY);
+    drag = p; aiming = true;
+  }, { passive: false });
+  cv.addEventListener('touchmove', function (e) {
+    e.preventDefault();
+    if (!aiming) return;
+    drag = toGame(e.touches[0].clientX, e.touches[0].clientY);
+    draw();
+  }, { passive: false });
+  cv.addEventListener('touchend', function (e) {
+    e.preventDefault();
+    if (!aiming || !drag) return;
+    aiming = false;
+    var d = drag; drag = null;
+    if (d.y < BALL.y - 30) startKick(d.x, d.y);
+    else draw();
+  }, { passive: false });
+  cv.addEventListener('mousedown', function (e) {
+    if (flying || done) return;
+    drag = toGame(e.clientX, e.clientY); aiming = true;
+  });
+  cv.addEventListener('mousemove', function (e) {
+    if (!aiming) return;
+    drag = toGame(e.clientX, e.clientY);
+    draw();
+  });
+  cv.addEventListener('mouseup', function () {
+    if (!aiming || !drag) return;
+    aiming = false;
+    var d = drag; drag = null;
+    if (d.y < BALL.y - 30) startKick(d.x, d.y);
+    else draw();
+  });
+  document.getElementById('again').addEventListener('click', reset);
+  reset();
+})();
+</script>
+</body>
+</html>

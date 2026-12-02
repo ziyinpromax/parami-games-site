@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Block ပဟေဠိ — Parami Online Game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: sans-serif; background: #1e1b4b; color: #fff; text-align: center;
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center; }
+  h1 { font-size: 20px; margin: 10px 0 2px; }
+  .bar { display: flex; gap: 18px; font-size: 15px; margin: 6px 0 10px; }
+  .bar b { color: #facc15; }
+  #grid { display: grid; grid-template-columns: repeat(10, 30px); gap: 2px;
+    background: rgba(0,0,0,.4); padding: 5px; border-radius: 10px; touch-action: none; }
+  .gcell { width: 30px; height: 30px; border-radius: 4px; background: rgba(255,255,255,.07); }
+  .gcell.fill { background: var(--c, #38bdf8); }
+  .gcell.ghost { background: rgba(255,255,255,.45); outline: 2px dashed #fff; }
+  .gcell.bad { background: rgba(239,68,68,.5); outline: 2px dashed #ef4444; }
+  #tray { display: flex; gap: 18px; margin: 16px 0 6px; align-items: flex-end; min-height: 96px; }
+  .piece { display: grid; gap: 2px; cursor: grab; touch-action: none; padding: 6px;
+    border-radius: 10px; }
+  .piece.sel { outline: 3px solid #facc15; background: rgba(255,255,255,.12); }
+  .piece.used { visibility: hidden; }
+  .pcell { width: 24px; height: 24px; border-radius: 4px; }
+  .pcell.empty { background: transparent; }
+  .hint { font-size: 13px; color: #c7d2fe; margin: 8px 14px; line-height: 1.5; }
+  .overlay { position: fixed; left: 0; right: 0; top: 34%; background: rgba(0,0,0,.85);
+    padding: 20px; border-radius: 12px; margin: 0 24px; display: none; z-index: 5; }
+  .overlay h2 { font-size: 22px; margin-bottom: 6px; }
+  .overlay p { font-size: 15px; margin-bottom: 14px; color: #e2e8f0; }
+  button { font-size: 17px; font-weight: bold; background: #4f46e5; color: #fff; border: 0;
+    border-radius: 10px; padding: 12px 26px; cursor: pointer; }
+  .back { display: block; margin: 10px 0 16px; color: #93c5fd; font-size: 14px; }
+</style>
+</head>
+<body>
+<h1>Block ပဟေဠိ</h1>
+<div class="bar"><span>အမှတ်: <b id="score">0</b></span><span>အကောင်းဆုံး: <b id="best">0</b></span></div>
+<div id="grid"></div>
+<div id="tray"></div>
+<p class="hint">Block ကို ဆွဲပြီး ဇယားကွက်ထဲ ချပါ — တန်းပြည့်ရင် ပျောက်မယ်။ နှိပ်ပြီး ရွေးပြီး ကွက်ကို နှိပ်လို့လည်း ရပါတယ်</p>
+<div class="overlay" id="over">
+  <h2>ဂိမ်းပြီးပြီ!</h2>
+  <p id="overText"></p>
+  <button id="again">ထပ်ဆော့မည်</button>
+</div>
+<a class="back" href="index.html">ဂိမ်းစာရင်းသို့ ပြန်သွားမည်</a>
+<script>
+(function () {
+  var N = 10;
+  var SHAPES = [
+    { cells: [[0, 0]], color: '#38bdf8' },
+    { cells: [[0, 0], [0, 1]], color: '#f59e0b' },
+    { cells: [[0, 0], [1, 0]], color: '#f59e0b' },
+    { cells: [[0, 0], [0, 1], [0, 2]], color: '#22c55e' },
+    { cells: [[0, 0], [1, 0], [2, 0]], color: '#22c55e' },
+    { cells: [[0, 0], [0, 1], [1, 0], [1, 1]], color: '#ef4444' },
+    { cells: [[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [1, 2], [2, 0], [2, 1], [2, 2]], color: '#a855f7' },
+    { cells: [[0, 0], [0, 1], [0, 2], [0, 3]], color: '#ec4899' },
+    { cells: [[0, 0], [1, 0], [2, 0], [3, 0]], color: '#ec4899' },
+    { cells: [[0, 0], [1, 0], [1, 1]], color: '#14b8a6' },
+    { cells: [[0, 1], [1, 0], [1, 1]], color: '#14b8a6' },
+    { cells: [[0, 0], [0, 1], [1, 1]], color: '#eab308' },
+    { cells: [[0, 0], [0, 1], [1, 0]], color: '#eab308' },
+    { cells: [[0, 0], [0, 1], [0, 2], [1, 2], [2, 2]], color: '#f97316' },
+    { cells: [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2]], color: '#f97316' }
+  ];
+  var gridEl = document.getElementById('grid');
+  var trayEl = document.getElementById('tray');
+  var scoreEl = document.getElementById('score');
+  var bestEl = document.getElementById('best');
+  var over = document.getElementById('over');
+  var overText = document.getElementById('overText');
+  var best = 0;
+  try { best = parseInt(localStorage.getItem('parami-blocks-best') || '0', 10) || 0; } catch (e) {}
+  bestEl.textContent = best;
+
+  var grid, tray, score, sel, drag, done;
+
+  function shapeSize(s) {
+    var r = 0, c = 0;
+    s.cells.forEach(function (p) { r = Math.max(r, p[0]); c = Math.max(c, p[1]); });
+    return { rows: r + 1, cols: c + 1 };
+  }
+
+  function rndShape() {
+    var s = SHAPES[Math.floor(Math.random() * SHAPES.length)];
+    return { cells: s.cells, color: s.color };
+  }
+
+  function newTray() {
+    tray = [rndShape(), rndShape(), rndShape()];
+  }
+
+  function reset() {
+    grid = [];
+    for (var r = 0; r < N; r++) { grid[r] = []; for (var c = 0; c < N; c++) grid[r][c] = null; }
+    score = 0; sel = -1; drag = null; done = false;
+    scoreEl.textContent = '0';
+    over.style.display = 'none';
+    newTray();
+    render();
+  }
+
+  function render() {
+    gridEl.innerHTML = '';
+    for (var r = 0; r < N; r++) {
+      for (var c = 0; c < N; c++) {
+        var d = document.createElement('div');
+        d.className = 'gcell' + (grid[r][c] ? ' fill' : '');
+        if (grid[r][c]) d.style.setProperty('--c', grid[r][c]);
+        d.dataset.r = r; d.dataset.c = c;
+        gridEl.appendChild(d);
+      }
+    }
+    trayEl.innerHTML = '';
+    tray.forEach(function (s, i) {
+      var sz = shapeSize(s);
+      var p = document.createElement('div');
+      p.className = 'piece' + (s.used ? ' used' : '') + (sel === i ? ' sel' : '');
+      p.style.gridTemplateColumns = 'repeat(' + sz.cols + ', 24px)';
+      p.dataset.i = i;
+      for (var r = 0; r < sz.rows; r++) {
+        for (var c = 0; c < sz.cols; c++) {
+          var cell = document.createElement('div');
+          var on = s.cells.some(function (q) { return q[0] === r && q[1] === c; });
+          cell.className = 'pcell' + (on ? '' : ' empty');
+          if (on) cell.style.background = s.color;
+          p.appendChild(cell);
+        }
+      }
+      trayEl.appendChild(p);
+    });
+  }
+
+  function canPlace(s, r0, c0) {
+    for (var i = 0; i < s.cells.length; i++) {
+      var r = r0 + s.cells[i][0], c = c0 + s.cells[i][1];
+      if (r < 0 || r >= N || c < 0 || c >= N || grid[r][c]) return false;
+    }
+    return true;
+  }
+
+  function fitsAnywhere(s) {
+    for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) if (canPlace(s, r, c)) return true;
+    return false;
+  }
+
+  function place(s, r0, c0) {
+    s.cells.forEach(function (p) { grid[r0 + p[0]][c0 + p[1]] = s.color; });
+    score += s.cells.length * 10;
+    var lines = 0;
+    for (var r = 0; r < N; r++) {
+      if (grid[r].every(function (v) { return v; })) {
+        for (var c = 0; c < N; c++) grid[r][c] = null;
+        lines++;
+      }
+    }
+    for (var c = 0; c < N; c++) {
+      var full = true;
+      for (var r = 0; r < N; r++) if (!grid[r][c]) { full = false; break; }
+      if (full) { for (var r2 = 0; r2 < N; r2++) grid[r2][c] = null; lines++; }
+    }
+    score += lines * 100;
+    scoreEl.textContent = score;
+  }
+
+  function afterMove() {
+    if (tray.every(function (s) { return s.used; })) newTray();
+    render();
+    var any = tray.some(function (s) { return !s.used && fitsAnywhere(s); });
+    if (!any) gameOver();
+  }
+
+  function gameOver() {
+    done = true;
+    if (score > best) {
+      best = score;
+      try { localStorage.setItem('parami-blocks-best', String(best)); } catch (e) {}
+      bestEl.textContent = best;
+    }
+    overText.textContent = 'အမှတ်: ' + score + '  •  အကောင်းဆုံး: ' + best;
+    over.style.display = 'block';
+  }
+
+  function clearGhost() {
+    var cells = gridEl.querySelectorAll('.gcell.ghost, .gcell.bad');
+    for (var i = 0; i < cells.length; i++) cells[i].classList.remove('ghost', 'bad');
+  }
+
+  function showGhost(s, r0, c0) {
+    clearGhost();
+    var ok = canPlace(s, r0, c0);
+    s.cells.forEach(function (p) {
+      var r = r0 + p[0], c = c0 + p[1];
+      if (r < 0 || r >= N || c < 0 || c >= N) return;
+      var el = gridEl.children[r * N + c];
+      el.classList.add(ok ? 'ghost' : 'bad');
+    });
+    return ok;
+  }
+
+  function gridCellFromPoint(x, y) {
+    var el = document.elementFromPoint(x, y);
+    if (el && el.classList && el.classList.contains('gcell')) {
+      return { r: +el.dataset.r, c: +el.dataset.c };
+    }
+    return null;
+  }
+
+  function anchorFor(s, cell) {
+    var sz = shapeSize(s);
+    return { r: cell.r - Math.floor(sz.rows / 2), c: cell.c - Math.floor(sz.cols / 2) };
+  }
+
+  trayEl.addEventListener('pointerdown', function (e) {
+    if (done) return;
+    var p = e.target.closest('.piece');
+    if (!p) return;
+    var i = +p.dataset.i;
+    if (tray[i].used) return;
+    e.preventDefault();
+    drag = { i: i, x: e.clientX, y: e.clientY };
+    sel = i;
+    render();
+  });
+
+  document.addEventListener('pointermove', function (e) {
+    if (!drag || done) return;
+    var cell = gridCellFromPoint(e.clientX, e.clientY);
+    if (cell) {
+      var a = anchorFor(tray[drag.i], cell);
+      showGhost(tray[drag.i], a.r, a.c);
+    } else clearGhost();
+  });
+
+  document.addEventListener('pointerup', function (e) {
+    if (!drag || done) return;
+    var d = drag; drag = null;
+    var cell = gridCellFromPoint(e.clientX, e.clientY);
+    clearGhost();
+    if (cell) {
+      var a = anchorFor(tray[d.i], cell);
+      if (canPlace(tray[d.i], a.r, a.c)) {
+        place(tray[d.i], a.r, a.c);
+        tray[d.i].used = true;
+        sel = -1;
+        afterMove();
+        return;
+      }
+    }
+    render();
+  });
+
+  trayEl.addEventListener('click', function (e) {
+    if (done) return;
+    var p = e.target.closest('.piece');
+    if (!p) return;
+    var i = +p.dataset.i;
+    if (tray[i].used) return;
+    sel = (sel === i) ? -1 : i;
+    render();
+  });
+
+  gridEl.addEventListener('click', function (e) {
+    if (done || sel < 0) return;
+    var t = e.target;
+    if (!t.classList || !t.classList.contains('gcell')) return;
+    var cell = { r: +t.dataset.r, c: +t.dataset.c };
+    var a = anchorFor(tray[sel], cell);
+    if (canPlace(tray[sel], a.r, a.c)) {
+      place(tray[sel], a.r, a.c);
+      tray[sel].used = true;
+      sel = -1;
+      afterMove();
+    }
+  });
+
+  document.getElementById('again').addEventListener('click', reset);
+  reset();
+})();
+</script>
+</body>
+</html>

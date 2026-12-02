@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>မိုင်းရှာ — Parami Online Game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: sans-serif; background: #292524; color: #fff; text-align: center;
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center; }
+  h1 { font-size: 20px; margin: 10px 0 2px; }
+  .bar { display: flex; gap: 16px; font-size: 15px; margin: 6px 0 10px; align-items: center; }
+  .bar b { color: #facc15; }
+  #modeBtn { font-size: 14px; background: #44403c; color: #fff; border: 1px solid #78716c;
+    border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  #board { display: grid; grid-template-columns: repeat(9, 38px); gap: 2px;
+    background: #44403c; padding: 5px; border-radius: 10px; touch-action: none; }
+  .cell { width: 38px; height: 38px; background: #a8a29e; border-radius: 4px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px; font-weight: bold; cursor: pointer; user-select: none; color: #1c1917; }
+  .cell.open { background: #e7e5e4; cursor: default; }
+  .cell.flag { background: #f59e0b; }
+  .cell.mine { background: #dc2626; }
+  .n1 { color: #2563eb; } .n2 { color: #16a34a; } .n3 { color: #dc2626; }
+  .n4 { color: #7c3aed; } .n5 { color: #b45309; } .n6 { color: #0891b2; }
+  .n7 { color: #be185d; } .n8 { color: #57534e; }
+  .hint { font-size: 13px; color: #d6d3d1; margin: 10px 14px; line-height: 1.5; }
+  .overlay { position: fixed; left: 0; right: 0; top: 34%; background: rgba(0,0,0,.88);
+    padding: 20px; border-radius: 12px; margin: 0 24px; display: none; z-index: 5; }
+  .overlay h2 { font-size: 22px; margin-bottom: 6px; }
+  .overlay p { font-size: 15px; margin-bottom: 14px; color: #e2e8f0; }
+  button.big { font-size: 17px; font-weight: bold; background: #b45309; color: #fff; border: 0;
+    border-radius: 10px; padding: 12px 26px; cursor: pointer; }
+  .back { display: block; margin: 10px 0 16px; color: #93c5fd; font-size: 14px; }
+</style>
+</head>
+<body>
+<h1>မိုင်းရှာ</h1>
+<div class="bar"><span>မိုင်း: <b id="minesLeft">10</b></span><span>အချိန်: <b id="time">0</b> စက္ကန့်</span>
+<button id="modeBtn">မုဒ်: ဖွင့်မည်</button></div>
+<div id="board"></div>
+<p class="hint">ကွက်ကို နှိပ်ပြီး ဖွင့်ပါ — ဂဏန်းက အနီးအနား မိုင်းအရေအတွက်။ မိုင်းထင်ရင် အလံမုဒ်ပြောင်းပြီး အမှတ်အသားလုပ်ပါ။</p>
+<div class="overlay" id="over">
+  <h2 id="overTitle">ဂိမ်းပြီးပြီ!</h2>
+  <p id="overText"></p>
+  <button class="big" id="again">ထပ်ဆော့မည်</button>
+</div>
+<a class="back" href="index.html">ဂိမ်းစာရင်းသို့ ပြန်သွားမည်</a>
+<script>
+(function () {
+  var N = 9, MINES = 10;
+  var boardEl = document.getElementById('board');
+  var minesEl = document.getElementById('minesLeft');
+  var timeEl = document.getElementById('time');
+  var modeBtn = document.getElementById('modeBtn');
+  var over = document.getElementById('over');
+  var overTitle = document.getElementById('overTitle');
+  var overText = document.getElementById('overText');
+  var grid, started, done, flags, opened, secs, timer, flagMode;
+
+  function reset() {
+    grid = [];
+    for (var r = 0; r < N; r++) {
+      grid[r] = [];
+      for (var c = 0; c < N; c++) grid[r][c] = { mine: false, open: false, flag: false, n: 0 };
+    }
+    started = false; done = false; flags = 0; opened = 0; secs = 0; flagMode = false;
+    clearInterval(timer);
+    minesEl.textContent = MINES;
+    timeEl.textContent = '0';
+    modeBtn.textContent = 'မုဒ်: ဖွင့်မည်';
+    over.style.display = 'none';
+    render();
+  }
+
+  function placeMines(safeR, safeC) {
+    var placed = 0;
+    while (placed < MINES) {
+      var r = Math.floor(Math.random() * N), c = Math.floor(Math.random() * N);
+      if (grid[r][c].mine) continue;
+      if (Math.abs(r - safeR) <= 1 && Math.abs(c - safeC) <= 1) continue;
+      grid[r][c].mine = true;
+      placed++;
+    }
+    for (var r = 0; r < N; r++) {
+      for (var c = 0; c < N; c++) {
+        if (grid[r][c].mine) continue;
+        var n = 0;
+        for (var dr = -1; dr <= 1; dr++) for (var dc = -1; dc <= 1; dc++) {
+          var nr = r + dr, nc = c + dc;
+          if (nr >= 0 && nr < N && nc >= 0 && nc < N && grid[nr][nc].mine) n++;
+        }
+        grid[r][c].n = n;
+      }
+    }
+  }
+
+  function render() {
+    boardEl.innerHTML = '';
+    for (var r = 0; r < N; r++) {
+      for (var c = 0; c < N; c++) {
+        var cell = grid[r][c];
+        var d = document.createElement('div');
+        d.dataset.r = r; d.dataset.c = c;
+        if (cell.open) {
+          d.className = 'cell open' + (cell.n > 0 ? ' n' + cell.n : '');
+          if (cell.mine) { d.className = 'cell mine'; d.textContent = 'မ'; }
+          else if (cell.n > 0) d.textContent = cell.n;
+        } else {
+          d.className = 'cell' + (cell.flag ? ' flag' : '');
+          if (cell.flag) d.textContent = 'အ';
+        }
+        boardEl.appendChild(d);
+      }
+    }
+  }
+
+  function reveal(r, c) {
+    var cell = grid[r][c];
+    if (cell.open || cell.flag || done) return;
+    if (!started) {
+      started = true;
+      placeMines(r, c);
+      timer = setInterval(function () { secs++; timeEl.textContent = secs; }, 1000);
+    }
+    if (cell.mine) {
+      cell.open = true;
+      lose();
+      return;
+    }
+    flood(r, c);
+    render();
+    if (opened === N * N - MINES) win();
+  }
+
+  function flood(r, c) {
+    var cell = grid[r][c];
+    if (cell.open || cell.flag) return;
+    cell.open = true;
+    opened++;
+    if (cell.n === 0) {
+      for (var dr = -1; dr <= 1; dr++) for (var dc = -1; dc <= 1; dc++) {
+        var nr = r + dr, nc = c + dc;
+        if (nr >= 0 && nr < N && nc >= 0 && nc < N) flood(nr, nc);
+      }
+    }
+  }
+
+  function toggleFlag(r, c) {
+    var cell = grid[r][c];
+    if (cell.open || done) return;
+    cell.flag = !cell.flag;
+    flags += cell.flag ? 1 : -1;
+    minesEl.textContent = MINES - flags;
+    render();
+  }
+
+  function lose() {
+    done = true;
+    clearInterval(timer);
+    for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) if (grid[r][c].mine) grid[r][c].open = true;
+    render();
+    overTitle.textContent = 'မိုင်းထိသွားပြီ!';
+    overText.textContent = 'အချိန်: ' + secs + ' စက္ကန့်';
+    over.style.display = 'block';
+  }
+
+  function win() {
+    done = true;
+    clearInterval(timer);
+    overTitle.textContent = 'နိုင်ပြီ!';
+    overText.textContent = 'မိုင်း ၁၀ လုံး အားလုံး ရှောင်နိုင်တယ် — အချိန်: ' + secs + ' စက္ကန့်';
+    over.style.display = 'block';
+  }
+
+  boardEl.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t.dataset || t.dataset.r === undefined) return;
+    var r = +t.dataset.r, c = +t.dataset.c;
+    if (flagMode) toggleFlag(r, c);
+    else reveal(r, c);
+  });
+
+  var pressTimer = null;
+  boardEl.addEventListener('touchstart', function (e) {
+    var t = e.target;
+    if (!t.dataset || t.dataset.r === undefined) return;
+    var r = +t.dataset.r, c = +t.dataset.c;
+    pressTimer = setTimeout(function () { toggleFlag(r, c); }, 450);
+  }, { passive: true });
+  boardEl.addEventListener('touchend', function () { clearTimeout(pressTimer); });
+  boardEl.addEventListener('touchmove', function () { clearTimeout(pressTimer); });
+
+  modeBtn.addEventListener('click', function () {
+    flagMode = !flagMode;
+    modeBtn.textContent = flagMode ? 'မုဒ်: အလံစိုက်မည်' : 'မုဒ်: ဖွင့်မည်';
+  });
+
+  document.getElementById('again').addEventListener('click', reset);
+  reset();
+})();
+</script>
+</body>
+</html>

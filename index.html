@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Parami Online Game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: sans-serif; background: linear-gradient(160deg, #5eead4 0%, #2dd4bf 55%, #67e8f9 100%);
+    color: #1a2e1a; min-height: 100vh; padding-bottom: 24px; }
+  .topbar { background: #fff; margin: 14px 14px 0; border-radius: 18px; padding: 12px 16px;
+    display: flex; align-items: center; gap: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+  .logo { width: 40px; height: 40px; border-radius: 12px; background: #14532d; color: #fff;
+    font-size: 24px; font-weight: bold; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .topbar .t1 { font-size: 19px; font-weight: bold; color: #14532d; }
+  .topbar .t2 { font-size: 12px; color: #4b5563; }
+  .section { margin: 16px 14px 0; border-radius: 20px; padding: 14px 12px 16px; }
+  .sec-popular { background: #fde047; }
+  .sec-new { background: #e9d5ff; }
+  .sec-together { background: #fbcfe8; }
+  .sec-title { font-size: 20px; font-weight: bold; color: #1e293b; margin: 0 4px 12px; }
+  .row { display: flex; gap: 12px; overflow-x: auto; padding: 2px 4px 6px;
+    -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .row::-webkit-scrollbar { display: none; }
+  a.tile { flex: 0 0 148px; text-decoration: none; color: inherit; }
+  a.tile img { width: 148px; height: 148px; border-radius: 18px; display: block;
+    box-shadow: 0 3px 8px rgba(0,0,0,.25); background: #fff; }
+  a.tile .nm { font-size: 14px; font-weight: bold; margin-top: 6px; text-align: center; color: #1e293b; }
+  .note { text-align: center; color: #334155; font-size: 12px; margin: 18px 16px 0; line-height: 1.6; }
+  #loading { text-align: center; color: #14532d; font-size: 15px; margin: 30px 0; }
+  #error { display: none; background: #fff; margin: 20px 14px 0; border-radius: 16px; padding: 20px;
+    text-align: center; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+  #error p { font-size: 15px; margin-bottom: 14px; color: #1e293b; }
+  #error button { font-size: 16px; font-weight: bold; background: #14532d; color: #fff; border: 0;
+    border-radius: 10px; padding: 12px 24px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="logo">G</div>
+  <div><div class="t1">Parami Online Game</div><div class="t2">ကိုယ်ပိုင်ဂိမ်းများ — အလကား, ဒေါင်းစရာမလို</div></div>
+</div>
+<div id="loading">ဂိမ်းတွေ ဖွင့်နေသည်…</div>
+<div id="error">
+  <p>အင်တာနက် မရပါ — ဂိမ်းစာရင်း ဖွင့်မရပါ။ အင်တာနက် စစ်ပြီး ထပ်ကြိုးစားပါ။</p>
+  <button onclick="location.reload()">ထပ်ကြိုးစားမည်</button>
+</div>
+<div id="sections"></div>
+<p class="note">တစ်ယောက်တည်း ဆော့တဲ့ ဂိမ်းများ — အွန်လိုင်းကနေ တိုက်ရိုက်ဆော့ပါ, ဒေါင်းစရာမလို, အကောင့်မလို<br>
+လူဒိုက ဖုန်းနဲ့ ဆော့တာပါ — သူငယ်ချင်းနဲ့ အွန်လိုင်းဆော့တာ နောက်ဗားရှင်းမှ ပါမယ်</p>
+<script>
+(function () {
+  var TITLES = { popular: 'လူကြိုက်များ', 'new': 'အသစ်', together: 'အတူဆော့' };
+  var ORDER = ['popular', 'new', 'together'];
+  var loading = document.getElementById('loading');
+  var errorBox = document.getElementById('error');
+  var sectionsEl = document.getElementById('sections');
+
+  function render(games) {
+    loading.style.display = 'none';
+    ORDER.forEach(function (sec) {
+      var list = games.filter(function (g) { return g.section === sec; });
+      if (!list.length) return;
+      var secDiv = document.createElement('div');
+      secDiv.className = 'section sec-' + sec;
+      var title = document.createElement('div');
+      title.className = 'sec-title';
+      title.textContent = TITLES[sec];
+      secDiv.appendChild(title);
+      var row = document.createElement('div');
+      row.className = 'row';
+      list.forEach(function (g) {
+        var a = document.createElement('a');
+        a.className = 'tile';
+        a.href = g.file;
+        var img = document.createElement('img');
+        img.src = g.tile;
+        img.alt = g.name;
+        var nm = document.createElement('div');
+        nm.className = 'nm';
+        nm.textContent = g.name;
+        a.appendChild(img);
+        a.appendChild(nm);
+        row.appendChild(a);
+      });
+      secDiv.appendChild(row);
+      sectionsEl.appendChild(secDiv);
+    });
+  }
+
+  fetch('games.json', { cache: 'no-store' })
+    .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+    .then(function (j) {
+      if (!j || !j.games || !j.games.length) throw new Error('empty list');
+      render(j.games);
+    })
+    .catch(function () {
+      loading.style.display = 'none';
+      errorBox.style.display = 'block';
+    });
+})();
+</script>
+</body>
+</html>
