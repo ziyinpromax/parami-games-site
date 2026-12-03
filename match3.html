@@ -11,16 +11,11 @@
   h1 { font-size: 20px; margin: 10px 0 2px; }
   .bar { display: flex; gap: 16px; font-size: 15px; margin: 6px 0 10px; }
   .bar b { color: #facc15; }
-  #board { display: grid; grid-template-columns: repeat(8, 42px); gap: 3px;
-    background: rgba(0,0,0,.35); padding: 6px; border-radius: 12px; touch-action: none; }
-  .cell { width: 42px; height: 42px; border-radius: 10px; display: flex; align-items: center;
-    justify-content: center; font-size: 22px; font-weight: bold; color: #fff;
-    cursor: pointer; text-shadow: 0 1px 2px rgba(0,0,0,.4); user-select: none; }
-  .cell.sel { outline: 3px solid #fff; transform: scale(1.08); }
-  .cell.pop { animation: pop .25s ease; }
-  @keyframes pop { 50% { transform: scale(1.25); opacity: .4; } }
+  #wrap { position: relative; width: 100%; max-width: 420px; }
+  canvas { width: 100%; display: block; touch-action: none; background: #2a1a4a; border-radius: 8px; }
   .hint { font-size: 13px; color: #f0abfc; margin: 10px 0; }
-  .overlay { position: fixed; left: 0; right: 0; top: 34%; background: rgba(0,0,0,.85);
+  #nogl { display: none; font-size: 13px; color: #fca5a5; margin: 6px 14px; }
+  .overlay { position: absolute; left: 0; right: 0; top: 34%; background: rgba(0,0,0,.85);
     padding: 20px; border-radius: 12px; margin: 0 24px; display: none; z-index: 5; }
   .overlay h2 { font-size: 22px; margin-bottom: 6px; }
   .overlay p { font-size: 15px; margin-bottom: 14px; color: #e2e8f0; }
@@ -31,28 +26,38 @@
 </head>
 <body>
 <h1>သကြားလုံးပဟေဠိ</h1>
-<div class="bar"><span>အမှတ်: <b id="score">0</b></span><span>ပန်းတိုင်: <b>1000</b></span><span>အလှည့်: <b id="moves">30</b></span></div>
-<div id="board"></div>
-<p class="hint">သကြားလုံးကို နှိပ်ပြီး ကပ်လျက်တစ်ခုနဲ့ လဲပါ — ၃ လုံးတူရင် ပျောက်မယ်</p>
-<div class="overlay" id="over">
-  <h2 id="overTitle">ဂိမ်းပြီးပြီ!</h2>
-  <p id="overText"></p>
-  <button id="again">ထပ်ဆော့မည်</button>
+<div class="bar"><span>အမှတ်: <b id="score">0</b></span><span>ပန်းတိုင်: <b>1000</b></span><span>အလှည့်: <b id="moves">30</b></span><span>အကောင်းဆုံး: <b id="best">0</b></span></div>
+<div id="wrap">
+  <canvas id="cv" width="360" height="600"></canvas>
+  <div class="overlay" id="over">
+    <h2 id="overTitle">ဂိမ်းပြီးပြီ!</h2>
+    <p id="overText"></p>
+    <button id="again">ထပ်ဆော့မည်</button>
+  </div>
 </div>
+<p id="nogl">3D မပြနိုင်ပါ — ဂိမ်းကတော့ ဆော့လို့ရပါတယ်</p>
+<p class="hint">သကြားလုံးကို နှိပ်ပြီး ကပ်လျက်တစ်ခုနဲ့ လဲပါ — ၃ လုံးတူရင် ပျောက်မယ်</p>
 <a class="back" href="index.html">ဂိမ်းစာရင်းသို့ ပြန်သွားမည်</a>
+<script src="lib/three.min.js"></script>
+<script src="lib/g3.js"></script>
 <script>
 (function () {
   var N = 8, TYPES = 5;
-  var LETTERS = ['က', 'ခ', 'ဂ', 'ဃ', 'င'];
   var COLORS = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#a855f7'];
   var TARGET = 1000, MAXMOVES = 30;
-  var boardEl = document.getElementById('board');
+  var cv = document.getElementById('cv');
   var scoreEl = document.getElementById('score');
   var movesEl = document.getElementById('moves');
+  var bestEl = document.getElementById('best');
   var over = document.getElementById('over');
   var overTitle = document.getElementById('overTitle');
   var overText = document.getElementById('overText');
+  var best = 0;
+  try { best = parseInt(localStorage.getItem('parami-match3-best') || '0', 10) || 0; } catch (e) {}
+  bestEl.textContent = best;
+
   var board, score, moves, sel, busy, done;
+  var state = { running: false, score: 0, gameOver: false, moves: MAXMOVES, target: TARGET };
 
   function rnd() { return Math.floor(Math.random() * TYPES); }
 
@@ -70,24 +75,11 @@
     }
   }
 
-  function render(popping) {
-    boardEl.innerHTML = '';
-    for (var r = 0; r < N; r++) {
-      for (var c = 0; c < N; c++) {
-        var d = document.createElement('div');
-        d.className = 'cell';
-        d.dataset.r = r; d.dataset.c = c;
-        var t = board[r][c];
-        if (t < 0) { d.style.visibility = 'hidden'; }
-        else {
-          d.style.background = COLORS[t];
-          d.textContent = LETTERS[t];
-        }
-        if (sel && sel.r === r && sel.c === c) d.classList.add('sel');
-        if (popping && popping[r + ',' + c]) d.classList.add('pop');
-        boardEl.appendChild(d);
-      }
-    }
+  function syncState() {
+    state.running = !done;
+    state.score = score;
+    state.gameOver = done;
+    state.moves = moves;
   }
 
   function findMatches() {
@@ -117,13 +109,17 @@
 
   function clearAndDrop(m) {
     var n = 0;
+    var clearedTypes = [];
     for (var key in m) {
       var p = key.split(',');
+      clearedTypes.push({ r: +p[0], c: +p[1], t: board[+p[0]][+p[1]] });
       board[+p[0]][+p[1]] = -1;
       n++;
     }
     score += n * 10;
     scoreEl.textContent = score;
+    syncState();
+    animatePops(clearedTypes);
     for (var c = 0; c < N; c++) {
       var write = N - 1;
       for (var r = N - 1; r >= 0; r--) {
@@ -131,21 +127,55 @@
       }
       for (var r2 = write; r2 >= 0; r2--) board[r2][c] = rnd();
     }
+    syncMeshes();
   }
 
-  function resolve(cb) {
-    var m = findMatches();
-    if (Object.keys(m).length === 0) { cb(); return; }
-    render(m);
-    setTimeout(function () {
+  // Resolve all cascades synchronously (logic); the pop/fall is visual only.
+  function resolve() {
+    var guard = 0;
+    while (guard++ < 50) {
+      var m = findMatches();
+      if (Object.keys(m).length === 0) break;
       clearAndDrop(m);
-      render();
-      setTimeout(function () { resolve(cb); }, 160);
-    }, 260);
+    }
   }
 
   function adjacent(a, b) {
     return Math.abs(a.r - b.r) + Math.abs(a.c - b.c) === 1;
+  }
+
+  // Test hook: swap two cells. Returns true when the swap makes a match.
+  function swapCandies(a, b) {
+    if (busy || done) return false;
+    if (!adjacent(a, b)) return false;
+    var tmp = board[a.r][a.c]; board[a.r][a.c] = board[b.r][b.c]; board[b.r][b.c] = tmp;
+    syncMeshes();
+    var m = findMatches();
+    if (Object.keys(m).length === 0) {
+      var tmp2 = board[a.r][a.c]; board[a.r][a.c] = board[b.r][b.c]; board[b.r][b.c] = tmp2;
+      syncMeshes();
+      return false;
+    }
+    moves--;
+    movesEl.textContent = moves;
+    resolve();
+    syncState();
+    if (score >= TARGET) endGame(true);
+    else if (moves <= 0) endGame(false);
+    return true;
+  }
+
+  function endGame(win) {
+    done = true;
+    syncState();
+    if (score > best) {
+      best = score;
+      try { localStorage.setItem('parami-match3-best', String(best)); } catch (e) {}
+      bestEl.textContent = best;
+    }
+    overTitle.textContent = win ? 'နိုင်ပြီ!' : 'ဂိမ်းပြီးပြီ!';
+    overText.textContent = 'အမှတ်: ' + score + '  •  ပန်းတိုင်: ' + TARGET;
+    over.style.display = 'block';
   }
 
   function reset() {
@@ -153,49 +183,222 @@
     scoreEl.textContent = '0'; movesEl.textContent = moves;
     over.style.display = 'none';
     newBoard();
-    render();
+    syncMeshes(true);
+    syncState();
+    ensureLoop();
   }
 
-  function endGame(win) {
-    done = true;
-    overTitle.textContent = win ? 'နိုင်ပြီ!' : 'ဂိမ်းပြီးပြီ!';
-    overText.textContent = 'အမှတ်: ' + score + '  •  ပန်းတိုင်: ' + TARGET;
-    over.style.display = 'block';
-  }
+  // ---------------- 3D view ----------------
+  var renderer = null, scene = null, camera = null, raycaster = null;
+  var meshGrid = [], anims = [], pops = [], bobT = 0, rafId = 0, lastT = 0;
+  var geos = [], mats = [], hlGeo = null, hlMat = null;
 
-  boardEl.addEventListener('click', function (e) {
-    if (busy || done) return;
-    var t = e.target;
-    if (!t.classList || !t.classList.contains('cell')) return;
-    var r = +t.dataset.r, c = +t.dataset.c;
-    if (!sel) { sel = { r: r, c: c }; render(); return; }
-    if (sel.r === r && sel.c === c) { sel = null; render(); return; }
-    if (!adjacent(sel, { r: r, c: c })) { sel = { r: r, c: c }; render(); return; }
-    var a = sel, b = { r: r, c: c };
-    sel = null;
-    var tmp = board[a.r][a.c]; board[a.r][a.c] = board[b.r][b.c]; board[b.r][b.c] = tmp;
-    render();
-    busy = true;
-    setTimeout(function () {
-      var m = findMatches();
-      if (Object.keys(m).length === 0) {
-        var tmp2 = board[a.r][a.c]; board[a.r][a.c] = board[b.r][b.c]; board[b.r][b.c] = tmp2;
-        render();
-        busy = false;
-        return;
+  function cellX(c) { return c - 3.5; }
+  function cellZ(r) { return r - 3.5; }
+
+  function init3D() {
+    if (!window.THREE || !window.G3) return;
+    renderer = G3.renderer(cv);
+    if (!renderer) {
+      var ng = document.getElementById('nogl');
+      if (ng) ng.style.display = 'block';
+      return;
+    }
+    scene = G3.sunsetScene(0x2a1a4a);
+    camera = new THREE.PerspectiveCamera(42, 360 / 600, 0.1, 100);
+    camera.position.set(0, 13, 11.5);
+    camera.lookAt(0, 0, 0.3);
+    if (THREE.Raycaster) raycaster = new THREE.Raycaster();
+    geos = [
+      new THREE.SphereGeometry(0.42, 18, 14),
+      new THREE.BoxGeometry(0.72, 0.72, 0.72),
+      new THREE.ConeGeometry(0.45, 0.85, 12),
+      new THREE.CylinderGeometry(0.38, 0.44, 0.7, 14),
+      new THREE.OctahedronGeometry(0.5)
+    ];
+    mats = [];
+    for (var i = 0; i < TYPES; i++) {
+      mats.push(new THREE.MeshLambertMaterial({ color: parseInt(COLORS[i].slice(1), 16) }));
+    }
+    hlGeo = new THREE.SphereGeometry(0.12, 10, 8);
+    hlMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 });
+    var base = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.4, 8.6),
+      new THREE.MeshLambertMaterial({ color: 0x1a1740 }));
+    base.position.set(0, -0.22, 0);
+    scene.add(base);
+    var padMat = new THREE.MeshLambertMaterial({ color: 0x4c4a8a });
+    var padGeo = new THREE.BoxGeometry(0.9, 0.08, 0.9);
+    for (var r = 0; r < N; r++) {
+      for (var c = 0; c < N; c++) {
+        var pad = new THREE.Mesh(padGeo, padMat);
+        pad.position.set(cellX(c), 0.02, cellZ(r));
+        scene.add(pad);
       }
-      moves--;
-      movesEl.textContent = moves;
-      resolve(function () {
-        busy = false;
-        if (score >= TARGET) endGame(true);
-        else if (moves <= 0) endGame(false);
-      });
-    }, 200);
+    }
+    for (var r2 = 0; r2 < N; r2++) { meshGrid[r2] = []; for (var c2 = 0; c2 < N; c2++) meshGrid[r2][c2] = null; }
+  }
+
+  function makeCandy(t, r, c) {
+    var m = new THREE.Mesh(geos[t], mats[t]);
+    m.position.set(cellX(c), 0.5, cellZ(r));
+    var hl = new THREE.Mesh(hlGeo, hlMat);
+    hl.position.set(0.16, 0.18, 0.2);
+    m.add(hl);
+    m.userData.r = r; m.userData.c = c; m.userData.t = t;
+    return m;
+  }
+
+  // Rebuild/retarget candy meshes to match the logic board. Candies that
+  // moved get a short slide from one cell above; brand-new candies drop in
+  // from above the board.
+  function syncMeshes(fresh) {
+    if (!scene) return;
+    for (var r = 0; r < N; r++) {
+      for (var c = 0; c < N; c++) {
+        var t = board[r][c];
+        var old = meshGrid[r][c];
+        if (t < 0) {
+          if (old) { scene.remove(old); meshGrid[r][c] = null; }
+          continue;
+        }
+        if (old && old.userData.t === t && !fresh) {
+          old.userData.r = r; old.userData.c = c;
+          continue;
+        }
+        if (old) scene.remove(old);
+        var m = makeCandy(t, r, c);
+        if (!fresh) {
+          m.position.z = cellZ(r) - 1.4;
+          anims.push({ mesh: m, t: 0, dur: 0.22, fromZ: m.position.z, toZ: cellZ(r), fromX: cellX(c), toX: cellX(c) });
+        }
+        scene.add(m);
+        meshGrid[r][c] = m;
+      }
+    }
+    refreshSel();
+  }
+
+  function animatePops(cleared) {
+    if (!scene) return;
+    for (var i = 0; i < cleared.length; i++) {
+      var cl = cleared[i];
+      var m = new THREE.Mesh(geos[cl.t], mats[cl.t]);
+      m.position.set(cellX(cl.c), 0.5, cellZ(cl.r));
+      scene.add(m);
+      pops.push({ mesh: m, t: 0, dur: 0.3 });
+    }
+  }
+
+  function refreshSel() {
+    if (!scene) return;
+    for (var r = 0; r < N; r++) {
+      for (var c = 0; c < N; c++) {
+        var m = meshGrid[r][c];
+        if (!m) continue;
+        var isSel = sel && sel.r === r && sel.c === c;
+        m.position.y = isSel ? 0.85 : 0.5;
+        var s = isSel ? 1.15 : 1;
+        m.scale.set(s, s, s);
+      }
+    }
+  }
+
+  function update(dt) {
+    bobT += dt;
+    for (var i = anims.length - 1; i >= 0; i--) {
+      var a = anims[i];
+      a.t += dt;
+      var k = Math.min(1, a.t / a.dur);
+      a.mesh.position.z = a.fromZ + (a.toZ - a.fromZ) * k;
+      a.mesh.position.x = a.fromX + (a.toX - a.fromX) * k;
+      if (k >= 1) anims.splice(i, 1);
+    }
+    for (var j = pops.length - 1; j >= 0; j--) {
+      var p = pops[j];
+      p.t += dt;
+      var k2 = p.t / p.dur;
+      var s = Math.max(0.01, 1.3 - k2 * 1.3);
+      p.mesh.scale.set(s, s, s);
+      p.mesh.position.y = 0.5 + k2 * 1.0;
+      if (k2 >= 1) { if (scene) scene.remove(p.mesh); pops.splice(j, 1); }
+    }
+    if (renderer && scene && camera) renderer.render(scene, camera);
+  }
+
+  function frame(now) {
+    if (done && anims.length === 0 && pops.length === 0) { rafId = 0; return; }
+    var dt = Math.min(0.05, (now - lastT) / 1000 || 0.016);
+    lastT = now;
+    update(dt);
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function ensureLoop() {
+    if (!renderer || rafId) return;
+    lastT = performance.now();
+    rafId = requestAnimationFrame(frame);
+  }
+
+  // ---------------- input ----------------
+  function candyFromEvent(e) {
+    if (!raycaster || !camera || !scene) return null;
+    var rect = cv.getBoundingClientRect();
+    var nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    var ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+    raycaster.setFromCamera({ x: nx, y: ny }, camera);
+    var list = [];
+    for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) if (meshGrid[r][c]) list.push(meshGrid[r][c]);
+    var hits = raycaster.intersectObjects(list, false);
+    if (!hits.length) return null;
+    return { r: hits[0].object.userData.r, c: hits[0].object.userData.c };
+  }
+
+  function tapCell(cell) {
+    if (busy || done || !cell) return;
+    if (!sel) { sel = cell; refreshSel(); return; }
+    if (sel.r === cell.r && sel.c === cell.c) { sel = null; refreshSel(); return; }
+    if (!adjacent(sel, cell)) { sel = cell; refreshSel(); return; }
+    var a = sel;
+    sel = null;
+    refreshSel();
+    swapCandies(a, cell);
+  }
+
+  var downCell = null, downX = 0, downY = 0;
+  cv.addEventListener('pointerdown', function (e) {
+    if (busy || done) return;
+    e.preventDefault();
+    downCell = candyFromEvent(e);
+    downX = e.clientX; downY = e.clientY;
+  });
+  cv.addEventListener('pointerup', function (e) {
+    if (busy || done || !downCell) return;
+    var upCell = candyFromEvent(e);
+    var moved = Math.abs(e.clientX - downX) > 10 || Math.abs(e.clientY - downY) > 10;
+    if (moved && upCell && adjacent(downCell, upCell)) {
+      sel = null;
+      refreshSel();
+      swapCandies(downCell, upCell);
+    } else if (!moved) {
+      tapCell(downCell);
+    }
+    downCell = null;
   });
 
   document.getElementById('again').addEventListener('click', reset);
+
+  init3D();
   reset();
+
+  window.__game = {
+    state: state,
+    start: reset,
+    update: update,
+    swapCandies: swapCandies,
+    findMatches: findMatches,
+    select: function (r, c) { sel = { r: r, c: c }; refreshSel(); },
+    getBoard: function () { return board.map(function (row) { return row.slice(); }); }
+  };
 })();
 </script>
 </body>

@@ -6,14 +6,14 @@
 <title>အပြေးဂိမ်း — Parami Online Game</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: sans-serif; background: #0c4a6e; color: #fff; text-align: center;
+  body { font-family: sans-serif; background: #241640; color: #fff; text-align: center;
     min-height: 100vh; display: flex; flex-direction: column; align-items: center; }
   h1 { font-size: 20px; margin: 10px 0 2px; }
   .bar { display: flex; gap: 18px; font-size: 15px; margin: 6px 0; }
   .bar b { color: #facc15; }
   #wrap { position: relative; width: 100%; max-width: 420px; }
-  canvas { width: 100%; display: block; touch-action: none; background: #7dd3fc; border-radius: 8px; }
-  .hint { font-size: 13px; color: #bae6fd; margin: 8px 0; }
+  canvas { width: 100%; display: block; touch-action: none; background: #2a1a4a; border-radius: 8px; }
+  .hint { font-size: 13px; color: #d8b4fe; margin: 8px 0; }
   .overlay { position: absolute; left: 0; right: 0; top: 34%; background: rgba(0,0,0,.8);
     padding: 20px; border-radius: 12px; margin: 0 20px; display: none; }
   .overlay h2 { font-size: 22px; margin-bottom: 6px; }
@@ -21,6 +21,7 @@
   button { font-size: 17px; font-weight: bold; background: #0284c7; color: #fff; border: 0;
     border-radius: 10px; padding: 12px 26px; cursor: pointer; }
   .back { display: block; margin: 10px 0 16px; color: #93c5fd; font-size: 14px; }
+  #nogl { display: none; font-size: 14px; color: #fca5a5; margin: 8px 12px; }
 </style>
 </head>
 <body>
@@ -34,223 +35,483 @@
     <button id="again">ထပ်ဆော့မည်</button>
   </div>
 </div>
+<p id="nogl">WebGL မရပါ — ဂိမ်းက ဆက်လက်အလုပ်လုပ်ပေမယ့် 3D မြင်ကွင်း မပြပါ</p>
 <p class="hint">အပေါ် ဆွဲရင် ခုန် — အောက် ဆွဲရင် ဝပ် — ထိရင် ပြေးပါ</p>
 <a class="back" href="index.html">ဂိမ်းစာရင်းသို့ ပြန်သွားမည်</a>
+<script src="lib/three.min.js"></script>
+<script src="lib/g3.js"></script>
 <script>
 (function () {
   var cv = document.getElementById('cv');
-  var ctx = cv.getContext('2d');
   var scoreEl = document.getElementById('score');
   var bestEl = document.getElementById('best');
   var coinsEl = document.getElementById('coins');
   var over = document.getElementById('over');
   var overText = document.getElementById('overText');
-  var W = 360, H = 600, GROUND = 500;
+  var BEST_KEY = 'parami-runner-best';
   var best = 0;
-  try { best = parseInt(localStorage.getItem('parami-runner-best') || '0', 10) || 0; } catch (e) {}
+  try { best = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0; } catch (e) {}
   bestEl.textContent = best;
 
-  var py, vy, sliding, slideUntil, speed, score, coins, obs, coinList, clouds, spawnIn, coinIn, dist, running, raf, now, runPhase;
+  // ----- 3D setup (guarded: logic still runs without WebGL) -----
+  var HAS3 = (typeof THREE !== 'undefined') && !!window.G3;
+  var renderer = null, scene = null, camera = null;
+  if (HAS3) {
+    try {
+      renderer = G3.renderer(cv);
+      scene = G3.sunsetScene(0x2a1a4a);
+      camera = new THREE.PerspectiveCamera(62, 360 / 600, 0.1, 140);
+      camera.position.set(0, 4.1, 7.4);
+      camera.lookAt(0, 1.1, -8);
+    } catch (e) { renderer = null; scene = null; camera = null; }
+  }
+  if (!renderer) document.getElementById('nogl').style.display = 'block';
 
-  function reset() {
-    py = GROUND; vy = 0; sliding = false; slideUntil = 0;
-    speed = 5; score = 0; coins = 0; obs = []; coinList = []; clouds = [];
-    for (var i = 0; i < 5; i++) clouds.push({ x: Math.random() * W, y: 30 + Math.random() * 120, s: 0.6 + Math.random() * 0.8 });
-    spawnIn = 70; coinIn = 40; dist = 0; running = true; now = 0; runPhase = 0;
-    coinsEl.textContent = '0'; scoreEl.textContent = '0';
-    over.style.display = 'none';
-    loop();
+  // Reused geometry / material caches (no per-frame allocation).
+  var geoCache = {}, matCache = {};
+  function geoBox(w, h, d) {
+    var k = w + ',' + h + ',' + d;
+    if (!geoCache[k]) geoCache[k] = new THREE.BoxGeometry(w, h, d);
+    return geoCache[k];
+  }
+  function mat(color) {
+    if (!matCache[color]) matCache[color] = new THREE.MeshLambertMaterial({ color: color });
+    return matCache[color];
+  }
+  function matBasic(color) {
+    var k = 'b' + color;
+    if (!matCache[k]) matCache[k] = new THREE.MeshBasicMaterial({ color: color });
+    return matCache[k];
+  }
+  function box(w, h, d, color, basic) {
+    if (!scene) return null;
+    var m = new THREE.Mesh(geoBox(w, h, d), basic ? matBasic(color) : mat(color));
+    scene.add(m);
+    return m;
   }
 
-  function spawnObs() {
-    var kind = Math.random();
-    var x = W + 40;
-    if (kind < 0.45) {
-      obs.push({ x: x, y: GROUND - 34, w: 30, h: 34, type: 'low' }); // jump over
-    } else if (kind < 0.75) {
-      obs.push({ x: x, y: GROUND - 96, w: 34, h: 96, type: 'high' }); // slide under (gap below)
-    } else {
-      obs.push({ x: x, y: GROUND - 60, w: 30, h: 60, type: 'block' }); // jump over
+  // ----- World constants (plain numbers, no THREE helpers in logic) -----
+  var LANES = [-2.2, 0, 2.2];
+  var SPAWN_Z = -58, KILL_Z = 7;
+  var LOW_H = 0.9, BLOCK_H = 1.3, TRAIN_H = 1.9, OVER_CLEAR = 1.0;
+  var JUMP_V = 0.34, GRAV = 0.028, SLIDE_FRAMES = 32;
+
+  var state = { running: false, score: 0, gameOver: false, coins: 0, lane: 1, speed: 5, playerY: 0 };
+
+  var lane, laneX, playerY, vy, sliding, slideUntil, speed, score, coins;
+  var obs, coinList, buildings, palms, sleepers, clouds, sunMesh;
+  var spawnIn, coinIn, dist, running, raf, now, runPhase;
+  var playerGroup, bodyGroup, legL, legR, armL, armR;
+
+  function speed3d() { return speed * 0.028; }
+
+  // ----- Environment -----
+  function buildWorld() {
+    if (!scene) return;
+    var ground = box(60, 0.1, 100, 0x1c1033);
+    if (ground) ground.position.set(0, -0.12, -25);
+    var track = box(8.4, 0.1, 100, 0x43307a);
+    if (track) track.position.set(0, -0.05, -25);
+    // lane divider strips
+    var d1 = box(0.1, 0.06, 100, 0xfacc15, true);
+    if (d1) d1.position.set(-1.1, 0.02, -25);
+    var d2 = box(0.1, 0.06, 100, 0xfacc15, true);
+    if (d2) d2.position.set(1.1, 0.02, -25);
+    // train rails on the sides of the track
+    var r1 = box(0.12, 0.08, 100, 0x94a3b8);
+    if (r1) r1.position.set(-3.6, 0.02, -25);
+    var r2 = box(0.12, 0.08, 100, 0x94a3b8);
+    if (r2) r2.position.set(3.6, 0.02, -25);
+    // warm sun low on the horizon
+    sunMesh = null;
+    if (scene) {
+      sunMesh = new THREE.Mesh(new THREE.SphereGeometry(6, 20, 16), matBasic(0xffb347));
+      sunMesh.position.set(-13, 12, -62);
+      scene.add(sunMesh);
+    }
+    // buildings (neon sunset city, both sides)
+    var bColors = [0x7c3aed, 0xdb2777, 0xf97316, 0x6d28d9, 0xbe185d, 0x9333ea];
+    buildings = [];
+    for (var i = 0; i < 16; i++) {
+      var side = (i % 2 === 0) ? -1 : 1;
+      var w = 2.5 + Math.random() * 2.5, h = 4 + Math.random() * 10, d = 2.5 + Math.random() * 2;
+      var b = box(1, 1, 1, bColors[Math.floor(Math.random() * bColors.length)]);
+      if (!b) break;
+      b.scale.set(w, h, d);
+      b.position.set(side * (6.5 + Math.random() * 4.5), h / 2 - 0.1, -62 + i * 4.4 + Math.random() * 2);
+      buildings.push({ mesh: b, w: w, h: h, side: side });
+    }
+    // palm trees
+    palms = [];
+    for (var p = 0; p < 8; p++) {
+      var side2 = (p % 2 === 0) ? -1 : 1;
+      var palm = new THREE.Group();
+      var trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 2.4, 6), mat(0x92400e));
+      trunk.position.y = 1.2;
+      palm.add(trunk);
+      for (var lf = 0; lf < 5; lf++) {
+        var leaf = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.6, 4), mat(0x16a34a));
+        leaf.position.y = 2.6;
+        leaf.rotation.z = 1.1;
+        leaf.rotation.y = lf * 1.256;
+        leaf.position.x = Math.cos(lf * 1.256) * 0.5;
+        leaf.position.z = Math.sin(lf * 1.256) * 0.5;
+        palm.add(leaf);
+      }
+      palm.position.set(side2 * 5.1, 0, -58 + p * 8.5 + Math.random() * 3);
+      scene.add(palm);
+      palms.push({ g: palm, side: side2 });
+    }
+    // track sleepers (scrolling ground markers)
+    sleepers = [];
+    for (var s = 0; s < 12; s++) {
+      var sl = box(7.6, 0.05, 0.5, 0x2e1065);
+      if (!sl) break;
+      sl.position.set(0, 0.01, -58 + s * 5.5);
+      sleepers.push(sl);
+    }
+    // clouds
+    clouds = [];
+    for (var c = 0; c < 5; c++) {
+      var cl = null;
+      if (scene) {
+        cl = new THREE.Mesh(new THREE.SphereGeometry(2.2, 10, 8), matBasic(0xf5d0fe));
+        cl.scale.set(1.8, 0.45, 1);
+        cl.position.set(-16 + Math.random() * 32, 13 + Math.random() * 7, -45 - Math.random() * 15);
+        scene.add(cl);
+      }
+      clouds.push(cl);
     }
   }
 
-  function spawnCoins() {
+  function buildPlayer() {
+    if (!scene) { playerGroup = null; return; }
+    playerGroup = new THREE.Group();
+    bodyGroup = new THREE.Group();
+    playerGroup.add(bodyGroup);
+    // legs (pivot at hip: geometry translated so origin is at top)
+    var legGeo = new THREE.BoxGeometry(0.22, 0.7, 0.22);
+    legGeo.translate(0, -0.35, 0);
+    legL = new THREE.Mesh(legGeo, mat(0x1e293b));
+    legL.position.set(-0.18, 0.72, 0);
+    legR = new THREE.Mesh(legGeo, mat(0x1e293b));
+    legR.position.set(0.18, 0.72, 0);
+    bodyGroup.add(legL); bodyGroup.add(legR);
+    // torso (red top)
+    var torso = new THREE.Mesh(geoBox(0.7, 0.8, 0.4), mat(0xef4444));
+    torso.position.set(0, 1.12, 0);
+    bodyGroup.add(torso);
+    // arms (pivot at shoulder)
+    var armGeo = new THREE.BoxGeometry(0.18, 0.6, 0.18);
+    armGeo.translate(0, -0.3, 0);
+    armL = new THREE.Mesh(armGeo, mat(0xfca5a5));
+    armL.position.set(-0.46, 1.42, 0);
+    armR = new THREE.Mesh(armGeo, mat(0xfca5a5));
+    armR.position.set(0.46, 1.42, 0);
+    bodyGroup.add(armL); bodyGroup.add(armR);
+    // head + cap
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), mat(0xfca5a5));
+    head.position.set(0, 1.78, 0);
+    bodyGroup.add(head);
+    var cap = new THREE.Mesh(geoBox(0.52, 0.14, 0.52), mat(0x1e293b));
+    cap.position.set(0, 2.02, 0);
+    bodyGroup.add(cap);
+    var brim = new THREE.Mesh(geoBox(0.5, 0.06, 0.24), mat(0x1e293b));
+    brim.position.set(0, 1.96, 0.34);
+    bodyGroup.add(brim);
+    playerGroup.position.set(0, 0, 0);
+    scene.add(playerGroup);
+  }
+
+  // ----- Spawning -----
+  function obstacleMesh(type, laneIdx) {
+    if (!scene) return null;
+    var g = new THREE.Group();
+    if (type === 'low') {
+      var bar = new THREE.Mesh(geoBox(1.1, LOW_H, 0.5), mat(0xdc2626));
+      bar.position.y = LOW_H / 2;
+      g.add(bar);
+      var stripe = new THREE.Mesh(geoBox(1.14, 0.14, 0.54), matBasic(0xfacc15));
+      stripe.position.y = LOW_H - 0.1;
+      g.add(stripe);
+    } else if (type === 'high') {
+      var panel = new THREE.Mesh(geoBox(1.6, 2.2, 0.4), mat(0x7c3aed));
+      panel.position.y = OVER_CLEAR + 1.1;
+      g.add(panel);
+      var sign = new THREE.Mesh(geoBox(1.2, 0.3, 0.44), matBasic(0xfacc15));
+      sign.position.y = OVER_CLEAR + 0.35;
+      g.add(sign);
+      var postL = new THREE.Mesh(geoBox(0.12, 3.2, 0.12), mat(0x4c1d95));
+      postL.position.set(-0.95, 1.6, 0);
+      g.add(postL);
+      var postR = new THREE.Mesh(geoBox(0.12, 3.2, 0.12), mat(0x4c1d95));
+      postR.position.set(0.95, 1.6, 0);
+      g.add(postR);
+    } else if (type === 'train') {
+      var body = new THREE.Mesh(geoBox(1.9, TRAIN_H, 9), mat(0x0ea5e9));
+      body.position.y = TRAIN_H / 2;
+      g.add(body);
+      var roof = new THREE.Mesh(geoBox(1.7, 0.25, 8.6), mat(0x075985));
+      roof.position.y = TRAIN_H + 0.1;
+      g.add(roof);
+      var winL = new THREE.Mesh(geoBox(0.06, 0.5, 8.2), matBasic(0xfde68a));
+      winL.position.set(-0.96, 1.35, 0);
+      g.add(winL);
+      var winR = new THREE.Mesh(geoBox(0.06, 0.5, 8.2), matBasic(0xfde68a));
+      winR.position.set(0.96, 1.35, 0);
+      g.add(winR);
+    } else { // block crate
+      var crate = new THREE.Mesh(geoBox(1.0, BLOCK_H, 1.0), mat(0x92400e));
+      crate.position.y = BLOCK_H / 2;
+      g.add(crate);
+      var lid = new THREE.Mesh(geoBox(1.04, 0.14, 1.04), mat(0x78350f));
+      lid.position.y = BLOCK_H - 0.07;
+      g.add(lid);
+    }
+    g.position.set(LANES[laneIdx], 0, SPAWN_Z);
+    scene.add(g);
+    return g;
+  }
+
+  function spawnObstacle(kind, laneIdx) {
+    var li = (typeof laneIdx === 'number') ? laneIdx : Math.floor(Math.random() * 3);
+    var k = kind;
+    if (!k) {
+      var r = Math.random();
+      if (r < 0.38) k = 'low';
+      else if (r < 0.63) k = 'high';
+      else if (r < 0.8) k = 'block';
+      else k = 'train';
+    }
+    var len = (k === 'train') ? 9 : 0.8;
+    var mesh = obstacleMesh(k, li);
+    var o = { lane: li, z: SPAWN_Z, type: k, len: len, mesh: mesh };
+    obs.push(o);
+    return o;
+  }
+
+  function spawnCoins(laneIdx) {
+    var li = (typeof laneIdx === 'number') ? laneIdx : Math.floor(Math.random() * 3);
     var n = 5;
-    var baseY = GROUND - 70 - Math.floor(Math.random() * 60);
+    var baseY = 0.9 + Math.random() * 1.1;
     for (var i = 0; i < n; i++) {
-      coinList.push({ x: W + 40 + i * 30, y: baseY - Math.sin(i / (n - 1) * 3.14) * 40, r: 11, got: false });
+      var cy = baseY + Math.sin(i / (n - 1) * 3.14) * 0.7;
+      var g = null;
+      if (scene) {
+        g = new THREE.Group();
+        var coin = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.09, 18), matBasic(0xfacc15));
+        coin.rotation.x = Math.PI / 2;
+        g.add(coin);
+        g.position.set(LANES[li], cy, SPAWN_Z - i * 1.7);
+        scene.add(g);
+      }
+      coinList.push({ lane: li, z: SPAWN_Z - i * 1.7, y: cy, mesh: g });
     }
   }
 
+  function removeMesh(m) {
+    if (m && scene) scene.remove(m);
+  }
+
+  // ----- Actions -----
+  function moveLeft() { if (running && lane > 0) lane--; }
+  function moveRight() { if (running && lane < 2) lane++; }
   function jump() {
-    if (py === GROUND && running) { vy = -16.5; sliding = false; }
+    if (playerY === 0 && running) { vy = JUMP_V; sliding = false; }
   }
   function slide() {
-    if (py === GROUND && running) { sliding = true; slideUntil = now + 32; }
+    if (playerY === 0 && running) { sliding = true; slideUntil = now + SLIDE_FRAMES; }
   }
 
-  function charBox() {
-    var h = sliding ? 26 : 52;
-    var top = py - h;
-    return { x: 58, y: top, w: 34, h: h };
-  }
-
-  function loop() {
-    if (!running) return;
-    raf = requestAnimationFrame(loop);
-    now++;
-    speed = Math.min(11, 5 + dist / 1400);
-    dist += speed;
-    score = Math.floor(dist / 10) + coins * 10;
-    if (now % 5 === 0) scoreEl.textContent = score;
-    runPhase += speed * 0.06;
-    // gravity
-    vy += 0.9;
-    py += vy;
-    if (py >= GROUND) { py = GROUND; vy = 0; }
-    if (sliding && now > slideUntil) sliding = false;
-    // clouds
-    for (var c = 0; c < clouds.length; c++) {
-      clouds[c].x -= speed * 0.3;
-      if (clouds[c].x < -70) { clouds[c].x = W + 40; clouds[c].y = 30 + Math.random() * 120; }
-    }
-    // obstacles
-    spawnIn--;
-    if (spawnIn <= 0) { spawnObs(); spawnIn = Math.max(52, 110 - dist / 60); }
-    for (var i = obs.length - 1; i >= 0; i--) {
-      obs[i].x -= speed;
-      if (obs[i].x < -60) { obs.splice(i, 1); continue; }
-      var b = charBox();
-      var o = obs[i];
-      var hitY = (o.type === 'high') ? (b.y + b.h > o.y + o.h) : true;
-      if (hitY && b.x + b.w > o.x + 4 && b.x < o.x + o.w - 4 && b.y + b.h > o.y + 4 && b.y < o.y + o.h - 4) {
-        gameOver(); return;
-      }
-    }
-    // coins
-    coinIn--;
-    if (coinIn <= 0) { spawnCoins(); coinIn = 130 + Math.floor(Math.random() * 80); }
-    var cb = charBox();
-    for (var j = coinList.length - 1; j >= 0; j--) {
-      var cn = coinList[j];
-      cn.x -= speed;
-      if (cn.x < -20) { coinList.splice(j, 1); continue; }
-      var dx = (cn.x - (cb.x + cb.w / 2)), dy = (cn.y - (cb.y + cb.h / 2));
-      if (dx * dx + dy * dy < 34 * 34) {
-        coinList.splice(j, 1);
-        coins++;
-        coinsEl.textContent = coins;
-      }
-    }
-    draw();
-  }
-
-  function draw() {
-    // sky
-    var g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#7dd3fc'); g.addColorStop(0.75, '#bae6fd'); g.addColorStop(1, '#fef9c3');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    // clouds
-    ctx.fillStyle = 'rgba(255,255,255,.9)';
-    for (var c = 0; c < clouds.length; c++) {
-      var cl = clouds[c];
-      ctx.beginPath();
-      ctx.ellipse(cl.x, cl.y, 34 * cl.s, 14 * cl.s, 0, 0, 6.283);
-      ctx.ellipse(cl.x + 22 * cl.s, cl.y + 4, 24 * cl.s, 11 * cl.s, 0, 0, 6.283);
-      ctx.fill();
-    }
-    // sun
-    ctx.fillStyle = '#facc15';
-    ctx.beginPath(); ctx.arc(W - 52, 52, 26, 0, 6.283); ctx.fill();
-    // ground
-    ctx.fillStyle = '#65a30d'; ctx.fillRect(0, GROUND, W, H - GROUND);
-    ctx.fillStyle = '#4d7c0f'; ctx.fillRect(0, GROUND, W, 8);
-    ctx.fillStyle = '#3f6212';
-    for (var gx = -((dist | 0) % 60); gx < W; gx += 60) ctx.fillRect(gx, GROUND + 26, 26, 6);
-    // coins
-    for (var j = 0; j < coinList.length; j++) {
-      var cn = coinList[j];
-      ctx.fillStyle = '#facc15';
-      ctx.beginPath(); ctx.arc(cn.x, cn.y, cn.r, 0, 6.283); ctx.fill();
-      ctx.strokeStyle = '#a16207'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(cn.x, cn.y, cn.r - 3, 0, 6.283); ctx.stroke();
-    }
-    // obstacles
-    for (var i = 0; i < obs.length; i++) {
-      var o = obs[i];
-      if (o.type === 'low') {
-        ctx.fillStyle = '#dc2626';
-        ctx.beginPath();
-        ctx.moveTo(o.x, o.y + o.h); ctx.lineTo(o.x + o.w / 2, o.y); ctx.lineTo(o.x + o.w, o.y + o.h);
-        ctx.closePath(); ctx.fill();
-        ctx.fillStyle = '#991b1b';
-        ctx.fillRect(o.x, o.y + o.h - 6, o.w, 6);
-      } else if (o.type === 'high') {
-        ctx.fillStyle = '#7c3aed';
-        ctx.fillRect(o.x, o.y, o.w, o.h);
-        ctx.fillStyle = '#4c1d95';
-        ctx.fillRect(o.x, o.y + o.h - 10, o.w, 10);
-        ctx.fillStyle = '#facc15';
-        ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText('ဝပ်', o.x + o.w / 2, o.y + 16);
-      } else {
-        ctx.fillStyle = '#92400e';
-        ctx.fillRect(o.x, o.y, o.w, o.h);
-        ctx.fillStyle = '#78350f';
-        ctx.fillRect(o.x, o.y, o.w, 8);
-        ctx.fillRect(o.x, o.y + 24, o.w, 4);
-      }
-    }
-    // character
-    var b = charBox();
-    var legSwing = Math.sin(runPhase) * 10;
-    ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 5; ctx.lineCap = 'round';
-    if (py < GROUND) { // mid-air: legs tucked
-      ctx.beginPath(); ctx.moveTo(b.x + 10, b.y + b.h - 12); ctx.lineTo(b.x + 4, b.y + b.h - 2); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(b.x + 24, b.y + b.h - 12); ctx.lineTo(b.x + 30, b.y + b.h - 2); ctx.stroke();
-    } else if (sliding) {
-      ctx.beginPath(); ctx.moveTo(b.x + 6, b.y + b.h - 8); ctx.lineTo(b.x + 32, b.y + b.h - 8); ctx.stroke();
-    } else {
-      ctx.beginPath(); ctx.moveTo(b.x + 12, b.y + b.h - 16); ctx.lineTo(b.x + 12 + legSwing, b.y + b.h); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(b.x + 22, b.y + b.h - 16); ctx.lineTo(b.x + 22 - legSwing, b.y + b.h); ctx.stroke();
-    }
-    ctx.fillStyle = '#ef4444';
-    ctx.fillRect(b.x + 6, b.y + 12, 22, b.h - 24);
-    ctx.fillStyle = '#fca5a5';
-    ctx.beginPath(); ctx.arc(b.x + 17, b.y + 6, 11, 0, 6.283); ctx.fill();
-    ctx.fillStyle = '#1e293b';
-    ctx.beginPath(); ctx.arc(b.x + 17, b.y + 2, 12, 3.14, 6.283); ctx.fill(); // cap
-    ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.moveTo(b.x + 26, b.y + 18); ctx.lineTo(b.x + 34, b.y + 10 + legSwing * 0.5); ctx.stroke();
+  function reset() {
+    lane = 1; laneX = 0; playerY = 0; vy = 0; sliding = false; slideUntil = 0;
+    speed = 5; score = 0; coins = 0; dist = 0; running = true; now = 0; runPhase = 0;
+    spawnIn = 70; coinIn = 40;
+    state.running = true; state.gameOver = false; state.score = 0;
+    state.coins = 0; state.lane = 1; state.speed = 5; state.playerY = 0;
+    var i;
+    for (i = 0; i < obs.length; i++) removeMesh(obs[i].mesh);
+    for (i = 0; i < coinList.length; i++) removeMesh(coinList[i].mesh);
+    obs = []; coinList = [];
+    coinsEl.textContent = '0'; scoreEl.textContent = '0';
+    over.style.display = 'none';
+    if (playerGroup) { playerGroup.position.set(0, 0, 0); playerGroup.rotation.x = 0; playerGroup.rotation.y = 0; playerGroup.rotation.z = 0; }
+    loop();
   }
 
   function gameOver() {
     running = false;
-    cancelAnimationFrame(raf);
+    state.running = false; state.gameOver = true;
+    if (raf) cancelAnimationFrame(raf);
     if (score > best) {
       best = score;
-      try { localStorage.setItem('parami-runner-best', String(best)); } catch (e) {}
+      try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) {}
       bestEl.textContent = best;
     }
     overText.textContent = 'အမှတ်: ' + score + '  •  ဒင်္ဂါး: ' + coins + '  •  အကောင်းဆုံး: ' + best;
     over.style.display = 'block';
   }
 
-  var tsX = 0, tsY = 0;
-  cv.addEventListener('touchstart', function (e) { e.preventDefault(); tsX = e.touches[0].clientX; tsY = e.touches[0].clientY; }, { passive: false });
-  cv.addEventListener('touchend', function (e) {
-    e.preventDefault();
-    var dx = e.changedTouches[0].clientX - tsX, dy = e.changedTouches[0].clientY - tsY;
-    if (Math.abs(dy) > 24 && Math.abs(dy) > Math.abs(dx)) { if (dy < 0) jump(); else slide(); }
-    else jump();
-  }, { passive: false });
-  cv.addEventListener('mousedown', function (e) { jump(); });
-  document.addEventListener('keydown', function (e) {
-    if (e.key === 'ArrowUp' || e.key === ' ') jump();
-    if (e.key === 'ArrowDown') slide();
-  });
+  // One frame of logic + view sync. dt = number of frames to step.
+  function update(dt) {
+    if (!running) return;
+    var steps = dt || 1;
+    for (var s = 0; s < steps; s++) {
+      if (!running) break;
+      now++;
+      speed = Math.min(11, 5 + dist / 1400);
+      dist += speed;
+      score = Math.floor(dist / 10) + coins * 10;
+      state.score = score; state.coins = coins; state.speed = speed; state.lane = lane;
+      if (now % 5 === 0) scoreEl.textContent = score;
+      runPhase += speed * 0.06;
+      // gravity
+      vy -= GRAV;
+      playerY += vy;
+      if (playerY <= 0) { playerY = 0; vy = 0; }
+      state.playerY = playerY;
+      if (sliding && now > slideUntil) sliding = false;
+      // smooth lane movement
+      laneX += (LANES[lane] - laneX) * 0.3;
+      var dz = speed3d();
+      // world scroll
+      var i, b, p, sl, cl;
+      for (i = 0; i < buildings.length; i++) {
+        b = buildings[i];
+        b.mesh.position.z += dz;
+        if (b.mesh.position.z > 10) { b.mesh.position.z -= 72; }
+      }
+      for (i = 0; i < palms.length; i++) {
+        p = palms[i];
+        p.g.position.z += dz;
+        if (p.g.position.z > 10) { p.g.position.z -= 70; }
+      }
+      for (i = 0; i < sleepers.length; i++) {
+        sl = sleepers[i];
+        sl.position.z += dz;
+        if (sl.position.z > 8) sl.position.z -= 66;
+      }
+      for (i = 0; i < clouds.length; i++) {
+        cl = clouds[i];
+        if (cl) { cl.position.x -= 0.01; if (cl.position.x < -20) cl.position.x = 20; }
+      }
+      // obstacles
+      spawnIn--;
+      if (spawnIn <= 0) { spawnObstacle(); spawnIn = Math.max(52, 110 - dist / 60); }
+      for (i = obs.length - 1; i >= 0; i--) {
+        var o = obs[i];
+        o.z += dz;
+        if (o.mesh) o.mesh.position.z = o.z;
+        if (o.z > KILL_Z + o.len / 2) { removeMesh(o.mesh); obs.splice(i, 1); continue; }
+        if (o.lane === lane && Math.abs(o.z) < o.len / 2 + 0.6) {
+          var hit = false;
+          if (o.type === 'high') hit = !sliding;
+          else if (o.type === 'low') hit = playerY < LOW_H - 0.05;
+          else if (o.type === 'block') hit = playerY < BLOCK_H - 0.05;
+          else if (o.type === 'train') hit = playerY < TRAIN_H - 0.05;
+          if (hit) { gameOver(); return; }
+        }
+      }
+      // coins
+      coinIn--;
+      if (coinIn <= 0) { spawnCoins(); coinIn = 130 + Math.floor(Math.random() * 80); }
+      for (var j = coinList.length - 1; j >= 0; j--) {
+        var cn = coinList[j];
+        cn.z += dz;
+        if (cn.mesh) { cn.mesh.position.z = cn.z; cn.mesh.rotation.y += 0.15; }
+        if (cn.z > KILL_Z) { removeMesh(cn.mesh); coinList.splice(j, 1); continue; }
+        if (cn.lane === lane && Math.abs(cn.z) < 1.0 &&
+            Math.abs(cn.y - (playerY + 0.9)) < 1.1) {
+          removeMesh(cn.mesh);
+          coinList.splice(j, 1);
+          coins++;
+          state.coins = coins;
+          coinsEl.textContent = coins;
+        }
+      }
+      // player pose
+      if (playerGroup) {
+        playerGroup.position.x = laneX;
+        playerGroup.position.y = playerY;
+        if (sliding) {
+          bodyGroup.rotation.x = -1.1;
+          bodyGroup.position.y = -0.35;
+          legL.rotation.x = 0.3; legR.rotation.x = 0.3;
+          armL.rotation.x = -0.6; armR.rotation.x = -0.6;
+        } else if (playerY > 0) {
+          bodyGroup.rotation.x = 0.15;
+          bodyGroup.position.y = 0;
+          legL.rotation.x = 0.9; legR.rotation.x = -0.5;
+          armL.rotation.x = -2.4; armR.rotation.x = -2.4;
+        } else {
+          bodyGroup.rotation.x = 0;
+          bodyGroup.position.y = 0;
+          var sw = Math.sin(runPhase);
+          legL.rotation.x = sw * 0.7; legR.rotation.x = -sw * 0.7;
+          armL.rotation.x = -sw * 0.6; armR.rotation.x = sw * 0.6;
+        }
+        // camera follows the player
+        if (camera) {
+          camera.position.set(laneX * 0.35, 4.1 + playerY * 0.25, 7.4);
+          camera.lookAt(laneX * 0.5, 1.1, -8);
+        }
+      }
+    }
+    render();
+  }
+
+  function render() {
+    if (!renderer || !scene || !camera) return;
+    try {
+      var w = cv.clientWidth || 360, h = cv.clientHeight || 600;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.render(scene, camera);
+    } catch (e) {}
+  }
+
+  function loop() {
+    if (!running) return;
+    raf = requestAnimationFrame(loop);
+    update(1);
+  }
+
+  // ----- Input -----
+  if (window.G3) {
+    G3.swipe(cv, function (dir) {
+      if (dir === 'left') moveLeft();
+      else if (dir === 'right') moveRight();
+      else if (dir === 'up') jump();
+      else if (dir === 'down') slide();
+      else if (dir === 'tap') jump();
+    });
+  } else {
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowLeft') moveLeft();
+      if (e.key === 'ArrowRight') moveRight();
+      if (e.key === 'ArrowUp' || e.key === ' ') jump();
+      if (e.key === 'ArrowDown') slide();
+    });
+  }
   document.getElementById('again').addEventListener('click', reset);
+
+  obs = []; coinList = []; buildings = []; palms = []; sleepers = []; clouds = [];
+  buildWorld();
+  buildPlayer();
   reset();
+
+  window.__game = {
+    state: state,
+    start: reset,
+    update: update,
+    moveLeft: moveLeft,
+    moveRight: moveRight,
+    jump: jump,
+    slide: slide,
+    spawnObstacle: spawnObstacle,
+    spawnCoins: spawnCoins
+  };
 })();
 </script>
 </body>

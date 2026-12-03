@@ -11,21 +11,11 @@
   h1 { font-size: 20px; margin: 10px 0 2px; }
   .bar { display: flex; gap: 18px; font-size: 15px; margin: 6px 0 10px; }
   .bar b { color: #facc15; }
-  #grid { display: grid; grid-template-columns: repeat(10, 30px); gap: 2px;
-    background: rgba(0,0,0,.4); padding: 5px; border-radius: 10px; touch-action: none; }
-  .gcell { width: 30px; height: 30px; border-radius: 4px; background: rgba(255,255,255,.07); }
-  .gcell.fill { background: var(--c, #38bdf8); }
-  .gcell.ghost { background: rgba(255,255,255,.45); outline: 2px dashed #fff; }
-  .gcell.bad { background: rgba(239,68,68,.5); outline: 2px dashed #ef4444; }
-  #tray { display: flex; gap: 18px; margin: 16px 0 6px; align-items: flex-end; min-height: 96px; }
-  .piece { display: grid; gap: 2px; cursor: grab; touch-action: none; padding: 6px;
-    border-radius: 10px; }
-  .piece.sel { outline: 3px solid #facc15; background: rgba(255,255,255,.12); }
-  .piece.used { visibility: hidden; }
-  .pcell { width: 24px; height: 24px; border-radius: 4px; }
-  .pcell.empty { background: transparent; }
+  #wrap { position: relative; width: 100%; max-width: 420px; }
+  canvas { width: 100%; display: block; touch-action: none; background: #2a1a4a; border-radius: 8px; }
   .hint { font-size: 13px; color: #c7d2fe; margin: 8px 14px; line-height: 1.5; }
-  .overlay { position: fixed; left: 0; right: 0; top: 34%; background: rgba(0,0,0,.85);
+  #nogl { display: none; font-size: 13px; color: #fca5a5; margin: 6px 14px; }
+  .overlay { position: absolute; left: 0; right: 0; top: 34%; background: rgba(0,0,0,.85);
     padding: 20px; border-radius: 12px; margin: 0 24px; display: none; z-index: 5; }
   .overlay h2 { font-size: 22px; margin-bottom: 6px; }
   .overlay p { font-size: 15px; margin-bottom: 14px; color: #e2e8f0; }
@@ -37,15 +27,19 @@
 <body>
 <h1>Block ပဟေဠိ</h1>
 <div class="bar"><span>အမှတ်: <b id="score">0</b></span><span>အကောင်းဆုံး: <b id="best">0</b></span></div>
-<div id="grid"></div>
-<div id="tray"></div>
-<p class="hint">Block ကို ဆွဲပြီး ဇယားကွက်ထဲ ချပါ — တန်းပြည့်ရင် ပျောက်မယ်။ နှိပ်ပြီး ရွေးပြီး ကွက်ကို နှိပ်လို့လည်း ရပါတယ်</p>
-<div class="overlay" id="over">
-  <h2>ဂိမ်းပြီးပြီ!</h2>
-  <p id="overText"></p>
-  <button id="again">ထပ်ဆော့မည်</button>
+<div id="wrap">
+  <canvas id="cv" width="360" height="600"></canvas>
+  <div class="overlay" id="over">
+    <h2>ဂိမ်းပြီးပြီ!</h2>
+    <p id="overText"></p>
+    <button id="again">ထပ်ဆော့မည်</button>
+  </div>
 </div>
+<p id="nogl">3D မပြနိုင်ပါ — ဂိမ်းကတော့ ဆော့လို့ရပါတယ်</p>
+<p class="hint">Block ကို ဆွဲပြီး ဇယားကွက်ထဲ ချပါ — တန်းပြည့်ရင် ပျောက်မယ်။ နှိပ်ပြီး ရွေးပြီး ကွက်ကို နှိပ်လို့လည်း ရပါတယ်</p>
 <a class="back" href="index.html">ဂိမ်းစာရင်းသို့ ပြန်သွားမည်</a>
+<script src="lib/three.min.js"></script>
+<script src="lib/g3.js"></script>
 <script>
 (function () {
   var N = 10;
@@ -66,8 +60,7 @@
     { cells: [[0, 0], [0, 1], [0, 2], [1, 2], [2, 2]], color: '#f97316' },
     { cells: [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2]], color: '#f97316' }
   ];
-  var gridEl = document.getElementById('grid');
-  var trayEl = document.getElementById('tray');
+  var cv = document.getElementById('cv');
   var scoreEl = document.getElementById('score');
   var bestEl = document.getElementById('best');
   var over = document.getElementById('over');
@@ -77,6 +70,7 @@
   bestEl.textContent = best;
 
   var grid, tray, score, sel, drag, done;
+  var state = { running: false, score: 0, gameOver: false };
 
   function shapeSize(s) {
     var r = 0, c = 0;
@@ -93,45 +87,10 @@
     tray = [rndShape(), rndShape(), rndShape()];
   }
 
-  function reset() {
-    grid = [];
-    for (var r = 0; r < N; r++) { grid[r] = []; for (var c = 0; c < N; c++) grid[r][c] = null; }
-    score = 0; sel = -1; drag = null; done = false;
-    scoreEl.textContent = '0';
-    over.style.display = 'none';
-    newTray();
-    render();
-  }
-
-  function render() {
-    gridEl.innerHTML = '';
-    for (var r = 0; r < N; r++) {
-      for (var c = 0; c < N; c++) {
-        var d = document.createElement('div');
-        d.className = 'gcell' + (grid[r][c] ? ' fill' : '');
-        if (grid[r][c]) d.style.setProperty('--c', grid[r][c]);
-        d.dataset.r = r; d.dataset.c = c;
-        gridEl.appendChild(d);
-      }
-    }
-    trayEl.innerHTML = '';
-    tray.forEach(function (s, i) {
-      var sz = shapeSize(s);
-      var p = document.createElement('div');
-      p.className = 'piece' + (s.used ? ' used' : '') + (sel === i ? ' sel' : '');
-      p.style.gridTemplateColumns = 'repeat(' + sz.cols + ', 24px)';
-      p.dataset.i = i;
-      for (var r = 0; r < sz.rows; r++) {
-        for (var c = 0; c < sz.cols; c++) {
-          var cell = document.createElement('div');
-          var on = s.cells.some(function (q) { return q[0] === r && q[1] === c; });
-          cell.className = 'pcell' + (on ? '' : ' empty');
-          if (on) cell.style.background = s.color;
-          p.appendChild(cell);
-        }
-      }
-      trayEl.appendChild(p);
-    });
+  function syncState() {
+    state.running = !done;
+    state.score = score;
+    state.gameOver = done;
   }
 
   function canPlace(s, r0, c0) {
@@ -147,34 +106,33 @@
     return false;
   }
 
+  // Place the piece, clear full rows/columns (rows first, then columns,
+  // exactly like the 2D version) and return the cleared cells for the view.
   function place(s, r0, c0) {
     s.cells.forEach(function (p) { grid[r0 + p[0]][c0 + p[1]] = s.color; });
     score += s.cells.length * 10;
     var lines = 0;
+    var cleared = [];
     for (var r = 0; r < N; r++) {
       if (grid[r].every(function (v) { return v; })) {
-        for (var c = 0; c < N; c++) grid[r][c] = null;
+        for (var c = 0; c < N; c++) { cleared.push([r, c]); grid[r][c] = null; }
         lines++;
       }
     }
     for (var c = 0; c < N; c++) {
       var full = true;
-      for (var r = 0; r < N; r++) if (!grid[r][c]) { full = false; break; }
-      if (full) { for (var r2 = 0; r2 < N; r2++) grid[r2][c] = null; lines++; }
+      for (var r2 = 0; r2 < N; r2++) if (!grid[r2][c]) { full = false; break; }
+      if (full) { for (var r3 = 0; r3 < N; r3++) { cleared.push([r3, c]); grid[r3][c] = null; } lines++; }
     }
     score += lines * 100;
     scoreEl.textContent = score;
-  }
-
-  function afterMove() {
-    if (tray.every(function (s) { return s.used; })) newTray();
-    render();
-    var any = tray.some(function (s) { return !s.used && fitsAnywhere(s); });
-    if (!any) gameOver();
+    syncState();
+    return cleared;
   }
 
   function gameOver() {
     done = true;
+    syncState();
     if (score > best) {
       best = score;
       try { localStorage.setItem('parami-blocks-best', String(best)); } catch (e) {}
@@ -184,29 +142,24 @@
     over.style.display = 'block';
   }
 
-  function clearGhost() {
-    var cells = gridEl.querySelectorAll('.gcell.ghost, .gcell.bad');
-    for (var i = 0; i < cells.length; i++) cells[i].classList.remove('ghost', 'bad');
+  function afterMove() {
+    if (tray.every(function (s) { return s.used; })) newTray();
+    render();
+    var any = tray.some(function (s) { return !s.used && fitsAnywhere(s); });
+    if (!any) gameOver();
   }
 
-  function showGhost(s, r0, c0) {
-    clearGhost();
-    var ok = canPlace(s, r0, c0);
-    s.cells.forEach(function (p) {
-      var r = r0 + p[0], c = c0 + p[1];
-      if (r < 0 || r >= N || c < 0 || c >= N) return;
-      var el = gridEl.children[r * N + c];
-      el.classList.add(ok ? 'ghost' : 'bad');
-    });
-    return ok;
-  }
-
-  function gridCellFromPoint(x, y) {
-    var el = document.elementFromPoint(x, y);
-    if (el && el.classList && el.classList.contains('gcell')) {
-      return { r: +el.dataset.r, c: +el.dataset.c };
-    }
-    return null;
+  // Test hook: place tray piece i with its top-left cell at (r0, c0).
+  function placePiece(i, r0, c0) {
+    if (done || !tray[i] || tray[i].used) return false;
+    if (!canPlace(tray[i], r0, c0)) return false;
+    var cleared = place(tray[i], r0, c0);
+    animatePlaced(tray[i], r0, c0);
+    animateCleared(cleared);
+    tray[i].used = true;
+    sel = -1;
+    afterMove();
+    return true;
   }
 
   function anchorFor(s, cell) {
@@ -214,71 +167,315 @@
     return { r: cell.r - Math.floor(sz.rows / 2), c: cell.c - Math.floor(sz.cols / 2) };
   }
 
-  trayEl.addEventListener('pointerdown', function (e) {
-    if (done) return;
-    var p = e.target.closest('.piece');
-    if (!p) return;
-    var i = +p.dataset.i;
-    if (tray[i].used) return;
-    e.preventDefault();
-    drag = { i: i, x: e.clientX, y: e.clientY };
-    sel = i;
-    render();
-  });
+  // ---------------- 3D view ----------------
+  var renderer = null, scene = null, camera = null, raycaster = null;
+  var boardPlane = null, ghostGroup = null;
+  var gridMesh = [], anims = [], trayGroups = [], trayMeshes = [];
+  var matCache = {}, geoCube = null, geoTrayCube = null, geoPad = null;
+  var ghostMatOk = null, ghostMatBad = null, bobT = 0, rafId = 0, lastT = 0;
 
-  document.addEventListener('pointermove', function (e) {
-    if (!drag || done) return;
-    var cell = gridCellFromPoint(e.clientX, e.clientY);
-    if (cell) {
-      var a = anchorFor(tray[drag.i], cell);
-      showGhost(tray[drag.i], a.r, a.c);
-    } else clearGhost();
-  });
+  function matFor(color) {
+    if (!matCache[color]) {
+      matCache[color] = new THREE.MeshLambertMaterial({ color: parseInt(color.slice(1), 16) });
+    }
+    return matCache[color];
+  }
 
-  document.addEventListener('pointerup', function (e) {
-    if (!drag || done) return;
-    var d = drag; drag = null;
-    var cell = gridCellFromPoint(e.clientX, e.clientY);
-    clearGhost();
-    if (cell) {
-      var a = anchorFor(tray[d.i], cell);
-      if (canPlace(tray[d.i], a.r, a.c)) {
-        place(tray[d.i], a.r, a.c);
-        tray[d.i].used = true;
-        sel = -1;
-        afterMove();
-        return;
+  function init3D() {
+    if (!window.THREE || !window.G3) return;
+    renderer = G3.renderer(cv);
+    if (!renderer) {
+      var ng = document.getElementById('nogl');
+      if (ng) ng.style.display = 'block';
+      return;
+    }
+    scene = G3.sunsetScene(0x2a1a4a);
+    camera = new THREE.PerspectiveCamera(42, 360 / 600, 0.1, 100);
+    camera.position.set(0, 14.5, 12.5);
+    camera.lookAt(0, 0, 1.2);
+    if (THREE.Raycaster) raycaster = new THREE.Raycaster();
+    boardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    geoCube = new THREE.BoxGeometry(0.92, 0.6, 0.92);
+    geoTrayCube = new THREE.BoxGeometry(0.6, 0.5, 0.6);
+    geoPad = new THREE.BoxGeometry(0.92, 0.08, 0.92);
+    ghostMatOk = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.45 });
+    ghostMatBad = new THREE.MeshLambertMaterial({ color: 0xef4444, transparent: true, opacity: 0.45 });
+    var base = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.4, 10.6),
+      new THREE.MeshLambertMaterial({ color: 0x1a1740 }));
+    base.position.set(0, -0.22, 0);
+    scene.add(base);
+    var padMat = new THREE.MeshLambertMaterial({ color: 0x4c4a8a });
+    for (var r = 0; r < N; r++) {
+      for (var c = 0; c < N; c++) {
+        var pad = new THREE.Mesh(geoPad, padMat);
+        pad.position.set(c - 4.5, 0.02, r - 4.5);
+        scene.add(pad);
       }
     }
-    render();
-  });
+    // Tray shelf: a low glowing platform under the board for the 3 pieces.
+    var shelf = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.3, 2.6),
+      new THREE.MeshLambertMaterial({ color: 0x2e2a6e }));
+    shelf.position.set(0, -0.15, 7.6);
+    scene.add(shelf);
+    ghostGroup = new THREE.Group();
+    scene.add(ghostGroup);
+    for (var i = 0; i < N; i++) { gridMesh[i] = []; for (var j = 0; j < N; j++) gridMesh[i][j] = null; }
+  }
 
-  trayEl.addEventListener('click', function (e) {
+  function clearGridMeshes() {
+    if (!scene) return;
+    for (var r = 0; r < N; r++) {
+      for (var c = 0; c < N; c++) {
+        if (gridMesh[r][c]) { scene.remove(gridMesh[r][c]); gridMesh[r][c] = null; }
+      }
+    }
+    anims = [];
+  }
+
+  function rebuildTray() {
+    if (!scene) return;
+    for (var i = 0; i < trayGroups.length; i++) scene.remove(trayGroups[i]);
+    trayGroups = [];
+    trayMeshes = [];
+    var xs = [-3.4, 0, 3.4];
+    for (var k = 0; k < 3; k++) {
+      var g = new THREE.Group();
+      if (tray[k].used) { trayGroups.push(g); scene.add(g); continue; }
+      var s = tray[k];
+      var sz = shapeSize(s);
+      for (var j = 0; j < s.cells.length; j++) {
+        var m = new THREE.Mesh(geoTrayCube, matFor(s.color));
+        m.position.set((s.cells[j][1] - (sz.cols - 1) / 2) * 0.68, 0.25,
+          (s.cells[j][0] - (sz.rows - 1) / 2) * 0.68);
+        m.userData.piece = k;
+        g.add(m);
+        trayMeshes.push(m);
+      }
+      // selection ring under the piece
+      var ring = new THREE.Mesh(new THREE.BoxGeometry(sz.cols * 0.68 + 0.4, 0.06, sz.rows * 0.68 + 0.4),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0 }));
+      ring.position.y = 0.03;
+      ring.userData.ring = true;
+      g.add(ring);
+      g.userData.ring = ring;
+      g.position.set(xs[k], 0, 7.6);
+      trayGroups.push(g);
+      scene.add(g);
+    }
+    updateSelRing();
+  }
+
+  function updateSelRing() {
+    if (!scene) return;
+    for (var i = 0; i < trayGroups.length; i++) {
+      var ring = trayGroups[i].userData.ring;
+      if (ring) ring.material.opacity = (sel === i) ? 0.9 : 0;
+      trayGroups[i].position.y = (sel === i) ? 0.45 : 0;
+    }
+  }
+
+  function animatePlaced(s, r0, c0) {
+    if (!scene) return;
+    for (var i = 0; i < s.cells.length; i++) {
+      var r = r0 + s.cells[i][0], c = c0 + s.cells[i][1];
+      var m = new THREE.Mesh(geoCube, matFor(s.color));
+      m.position.set(c - 4.5, 0.3, r - 4.5);
+      m.scale.set(0.2, 0.2, 0.2);
+      scene.add(m);
+      gridMesh[r][c] = m;
+      anims.push({ mesh: m, t: 0, dur: 0.15, kind: 'place' });
+    }
+  }
+
+  function animateCleared(cleared) {
+    if (!scene) return;
+    for (var i = 0; i < cleared.length; i++) {
+      var r = cleared[i][0], c = cleared[i][1];
+      var m = gridMesh[r][c];
+      if (!m) continue;
+      gridMesh[r][c] = null;
+      anims.push({ mesh: m, t: 0, dur: 0.45, kind: 'clear' });
+    }
+  }
+
+  function clearGhost() {
+    if (!ghostGroup) return;
+    while (ghostGroup.children.length) ghostGroup.remove(ghostGroup.children[0]);
+  }
+
+  function showGhost(s, r0, c0) {
+    if (!ghostGroup) return false;
+    clearGhost();
+    var ok = canPlace(s, r0, c0);
+    var mat = ok ? ghostMatOk : ghostMatBad;
+    for (var i = 0; i < s.cells.length; i++) {
+      var r = r0 + s.cells[i][0], c = c0 + s.cells[i][1];
+      if (r < 0 || r >= N || c < 0 || c >= N) continue;
+      var m = new THREE.Mesh(geoCube, mat);
+      m.position.set(c - 4.5, 0.3, r - 4.5);
+      ghostGroup.add(m);
+    }
+    return ok;
+  }
+
+  function render() {
+    scoreEl.textContent = score;
+    bestEl.textContent = best;
+    syncState();
+    rebuildTray();
+  }
+
+  function update(dt) {
+    bobT += dt;
+    for (var i = anims.length - 1; i >= 0; i--) {
+      var a = anims[i];
+      a.t += dt;
+      var k = a.t / a.dur;
+      if (a.kind === 'place') {
+        var s = 0.2 + 0.8 * Math.min(1, k);
+        a.mesh.scale.set(s, s, s);
+        if (k >= 1) { a.mesh.scale.set(1, 1, 1); anims.splice(i, 1); }
+      } else {
+        a.mesh.position.y = 0.3 + k * 1.4;
+        var sc = Math.max(0.01, 1.3 - k * 1.3);
+        a.mesh.scale.set(sc, sc, sc);
+        if (k >= 1) {
+          if (scene) scene.remove(a.mesh);
+          anims.splice(i, 1);
+        }
+      }
+    }
+    if (scene && sel >= 0 && trayGroups[sel]) {
+      trayGroups[sel].position.y = 0.45 + Math.sin(bobT * 4) * 0.06;
+    }
+    if (renderer && scene && camera) renderer.render(scene, camera);
+  }
+
+  function frame(now) {
+    if (done && anims.length === 0) { rafId = 0; return; }
+    var dt = Math.min(0.05, (now - lastT) / 1000 || 0.016);
+    lastT = now;
+    update(dt);
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function ensureLoop() {
+    if (!renderer || rafId) return;
+    lastT = performance.now();
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function reset() {
+    grid = [];
+    for (var r = 0; r < N; r++) { grid[r] = []; for (var c = 0; c < N; c++) grid[r][c] = null; }
+    score = 0; sel = -1; drag = null; done = false;
+    scoreEl.textContent = '0';
+    over.style.display = 'none';
+    newTray();
+    clearGridMeshes();
+    clearGhost();
+    render();
+    syncState();
+    ensureLoop();
+  }
+
+  // ---------------- input (raycast picking) ----------------
+  function ndcFromEvent(e) {
+    var rect = cv.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      y: -(((e.clientY - rect.top) / rect.height) * 2 - 1)
+    };
+  }
+
+  function boardCellFromEvent(e) {
+    if (!raycaster || !camera || !boardPlane) return null;
+    var n = ndcFromEvent(e);
+    raycaster.setFromCamera({ x: n.x, y: n.y }, camera);
+    var pt = raycaster.ray.intersectPlane(boardPlane, new THREE.Vector3());
+    if (!pt) return null;
+    var c = Math.floor(pt.x + 5), r = Math.floor(pt.z + 5);
+    if (r < 0 || r >= N || c < 0 || c >= N) return null;
+    return { r: r, c: c };
+  }
+
+  function trayPieceFromEvent(e) {
+    if (!raycaster || !camera || trayMeshes.length === 0) return -1;
+    var n = ndcFromEvent(e);
+    raycaster.setFromCamera({ x: n.x, y: n.y }, camera);
+    var hits = raycaster.intersectObjects(trayMeshes, false);
+    if (hits.length) return hits[0].object.userData.piece;
+    return -1;
+  }
+
+  cv.addEventListener('pointerdown', function (e) {
     if (done) return;
-    var p = e.target.closest('.piece');
-    if (!p) return;
-    var i = +p.dataset.i;
-    if (tray[i].used) return;
-    sel = (sel === i) ? -1 : i;
-    render();
+    e.preventDefault();
+    var pi = trayPieceFromEvent(e);
+    if (pi >= 0 && !tray[pi].used) {
+      drag = { i: pi, x: e.clientX, y: e.clientY, moved: false };
+      sel = pi;
+      updateSelRing();
+      return;
+    }
+    var cell = boardCellFromEvent(e);
+    if (cell) drag = { i: -1, cell: cell, x: e.clientX, y: e.clientY, moved: false };
   });
 
-  gridEl.addEventListener('click', function (e) {
-    if (done || sel < 0) return;
-    var t = e.target;
-    if (!t.classList || !t.classList.contains('gcell')) return;
-    var cell = { r: +t.dataset.r, c: +t.dataset.c };
-    var a = anchorFor(tray[sel], cell);
-    if (canPlace(tray[sel], a.r, a.c)) {
-      place(tray[sel], a.r, a.c);
-      tray[sel].used = true;
-      sel = -1;
-      afterMove();
+  cv.addEventListener('pointermove', function (e) {
+    if (!drag || done) return;
+    if (Math.abs(e.clientX - drag.x) > 8 || Math.abs(e.clientY - drag.y) > 8) drag.moved = true;
+    if (drag.i >= 0) {
+      var cell = boardCellFromEvent(e);
+      if (cell) showGhost(tray[drag.i], anchorFor(tray[drag.i], cell).r, anchorFor(tray[drag.i], cell).c);
+      else clearGhost();
+    }
+  });
+
+  cv.addEventListener('pointerup', function (e) {
+    if (!drag || done) return;
+    var d = drag; drag = null;
+    clearGhost();
+    if (d.i >= 0) {
+      var cell = boardCellFromEvent(e);
+      if (cell) {
+        var a = anchorFor(tray[d.i], cell);
+        if (placePiece(d.i, a.r, a.c)) return;
+      }
+      if (!d.moved) { sel = (sel === d.i) ? -1 : d.i; updateSelRing(); }
+      else { sel = -1; updateSelRing(); }
+      return;
+    }
+    if (sel >= 0 && d.cell) {
+      var a2 = anchorFor(tray[sel], d.cell);
+      placePiece(sel, a2.r, a2.c);
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (done) return;
+    if (e.key === '1' || e.key === '2' || e.key === '3') {
+      var i = +e.key - 1;
+      if (!tray[i].used) { sel = (sel === i) ? -1 : i; updateSelRing(); }
     }
   });
 
   document.getElementById('again').addEventListener('click', reset);
+
+  init3D();
   reset();
+
+  window.__game = {
+    state: state,
+    start: reset,
+    update: update,
+    placePiece: placePiece,
+    selectPiece: function (i) { if (!tray[i].used) { sel = i; updateSelRing(); return true; } return false; },
+    canPlace: canPlace,
+    fitsAnywhere: fitsAnywhere,
+    getGrid: function () { return grid.map(function (row) { return row.slice(); }); },
+    getTray: function () { return tray.map(function (s) { return { cells: s.cells, color: s.color, used: !!s.used }; }); }
+  };
 })();
 </script>
 </body>

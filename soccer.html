@@ -15,6 +15,7 @@
   #wrap { position: relative; width: 100%; max-width: 420px; }
   canvas { width: 100%; display: block; touch-action: none; background: #16a34a; border-radius: 8px; }
   .hint { font-size: 13px; color: #bbf7d0; margin: 8px 14px; line-height: 1.5; }
+  #nogl { display: none; font-size: 13px; color: #fca5a5; margin: 6px 14px; }
   .overlay { position: absolute; left: 0; right: 0; top: 34%; background: rgba(0,0,0,.82);
     padding: 20px; border-radius: 12px; margin: 0 20px; display: none; }
   .overlay h2 { font-size: 22px; margin-bottom: 6px; }
@@ -36,12 +37,14 @@
     <button id="again">ထပ်ဆော့မည်</button>
   </div>
 </div>
+<p id="nogl">ဒီဖုန်းမှာ 3D မရပါ — ဂိမ်းကိုတော့ ဆက်ဆော့နိုင်ပါတယ်</p>
 <p class="hint">လက်နဲ့ ဘောလုံးကို ဆွဲပြီး ဂိုးထောင့်ဘက် လွှတ်ပါ — ဂိုးသမား ခုန်ကာကွယ်မယ်</p>
 <a class="back" href="index.html">ဂိမ်းစာရင်းသို့ ပြန်သွားမည်</a>
+<script src="lib/three.min.js"></script>
+<script src="lib/g3.js"></script>
 <script>
 (function () {
   var cv = document.getElementById('cv');
-  var ctx = cv.getContext('2d');
   var kickEl = document.getElementById('kick');
   var goalsEl = document.getElementById('goals');
   var bestEl = document.getElementById('best');
@@ -49,68 +52,218 @@
   var over = document.getElementById('over');
   var overText = document.getElementById('overText');
   var W = 360, H = 520;
-  var GOAL = { x0: 80, x1: 280, y: 110 };
-  var BALL = { x: 180, y: 440 };
+  // Goal mouth in world units: x -3..3, height 2.4, at z = -12.
+  var GOAL_HALF = 3, GOAL_H = 2.4, GOAL_Z = -12;
+  var BALL_HOME = { x: 0, y: 0.45, z: 0.5 };
   var best = 0;
   try { best = parseInt(localStorage.getItem('parami-soccer-best') || '0', 10) || 0; } catch (e) {}
   bestEl.textContent = best;
 
-  var kicks, goals, keeperX, keeperTarget, keeperDive, ball, flying, drag, aiming, done, raf;
+  var state = { running: false, score: 0, gameOver: false, kicks: 0, goals: 0 };
+  var kicks, goals, done;
+  var ballT, ballFrom, ballTo, flying, pauseT, aiming;
+  var keeperX, keeperTarget, keeperDive, keeperStartX, diveDir, diveT, idleT;
+  var aimX, aimY;
 
+  // ---- 3D scene (guarded: logic works even without WebGL) ----
+  var renderer = null, scene = null, camera = null;
+  var ballGroup = null, keeperGroup = null, keeperArmL = null, keeperArmR = null, aimRing = null;
+  var has3D = (typeof window.THREE !== 'undefined' && window.G3);
+  if (has3D) {
+    try {
+      renderer = G3.renderer(cv);
+      if (!renderer) has3D = false;
+    } catch (e) { renderer = null; has3D = false; }
+  }
+  if (!has3D) {
+    document.getElementById('nogl').style.display = 'block';
+  } else {
+    try { buildScene(); } catch (e) { has3D = false; renderer = null; }
+  }
+
+  function netTexture() {
+    var c = document.createElement('canvas');
+    c.width = 256; c.height = 128;
+    var g = c.getContext('2d');
+    g.clearRect(0, 0, 256, 128);
+    g.strokeStyle = 'rgba(255,255,255,0.55)';
+    g.lineWidth = 2;
+    var i;
+    for (i = 0; i <= 256; i += 16) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 128); g.stroke(); }
+    for (i = 0; i <= 128; i += 16) { g.beginPath(); g.moveTo(0, i); g.lineTo(256, i); g.stroke(); }
+    var t = new THREE.CanvasTexture(c);
+    return t;
+  }
+
+  function buildScene() {
+    scene = G3.sunsetScene(0x2a1a4a);
+    camera = new THREE.PerspectiveCamera(55, W / H, 0.1, 100);
+    camera.position.set(0, 2.6, 7.5);
+    camera.lookAt(0, 1.0, GOAL_Z);
+
+    // Field: green plane + white pitch lines (thin flat boxes).
+    var field = new THREE.Mesh(new THREE.PlaneGeometry(34, 30), G3.mat(0x16a34a));
+    field.rotation.x = -Math.PI / 2;
+    field.position.set(0, 0, -4);
+    scene.add(field);
+    var lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    function flatLine(w, d, x, z) {
+      var m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.02, d), lineMat);
+      m.position.set(x, 0.02, z);
+      scene.add(m);
+    }
+    flatLine(16, 0.12, 0, -6);      // penalty box front
+    flatLine(0.12, 6, -8, -9);      // box left
+    flatLine(0.12, 6, 8, -9);       // box right
+    flatLine(0.12, 26, 0, -4);      // halfway line
+    flatLine(10, 0.12, 0, 2.5);     // spot line
+
+    // Goal: white posts + crossbar (cylinders).
+    var postMat = G3.mat(0xffffff);
+    function post(x, y, z, len, rotZ) {
+      var m = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, len, 10), postMat);
+      m.position.set(x, y, z);
+      if (rotZ) m.rotation.z = rotZ;
+      scene.add(m);
+    }
+    post(-GOAL_HALF, GOAL_H / 2, GOAL_Z, GOAL_H, 0);
+    post(GOAL_HALF, GOAL_H / 2, GOAL_Z, GOAL_H, 0);
+    post(0, GOAL_H, GOAL_Z, GOAL_HALF * 2 + 0.2, Math.PI / 2);
+
+    // Net: back + top + sides, grid texture drawn in code.
+    var netMat = new THREE.MeshBasicMaterial({
+      map: netTexture(), transparent: true, side: THREE.DoubleSide, opacity: 0.9
+    });
+    var back = new THREE.Mesh(new THREE.PlaneGeometry(GOAL_HALF * 2, GOAL_H), netMat);
+    back.position.set(0, GOAL_H / 2, GOAL_Z - 1.0);
+    scene.add(back);
+    var top = new THREE.Mesh(new THREE.PlaneGeometry(GOAL_HALF * 2, 1.0), netMat);
+    top.rotation.x = -Math.PI / 2;
+    top.position.set(0, GOAL_H, GOAL_Z - 0.5);
+    scene.add(top);
+    var sideL = new THREE.Mesh(new THREE.PlaneGeometry(1.0, GOAL_H), netMat);
+    sideL.rotation.y = Math.PI / 2;
+    sideL.position.set(-GOAL_HALF, GOAL_H / 2, GOAL_Z - 0.5);
+    scene.add(sideL);
+    var sideR = new THREE.Mesh(new THREE.PlaneGeometry(1.0, GOAL_H), netMat);
+    sideR.rotation.y = Math.PI / 2;
+    sideR.position.set(GOAL_HALF, GOAL_H / 2, GOAL_Z - 0.5);
+    scene.add(sideR);
+
+    // Goalkeeper: yellow shirt, head, arms, legs.
+    keeperGroup = new THREE.Group();
+    var shirt = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.95, 0.4), G3.mat(0xfacc15));
+    shirt.position.y = 1.05;
+    keeperGroup.add(shirt);
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 10), G3.mat(0xfca5a5));
+    head.position.y = 1.82;
+    keeperGroup.add(head);
+    keeperArmL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.85, 0.18), G3.mat(0xfacc15));
+    keeperArmL.position.set(-0.55, 1.25, 0);
+    keeperGroup.add(keeperArmL);
+    keeperArmR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.85, 0.18), G3.mat(0xfacc15));
+    keeperArmR.position.set(0.55, 1.25, 0);
+    keeperGroup.add(keeperArmR);
+    var legL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.7, 0.22), G3.mat(0x1e293b));
+    legL.position.set(-0.2, 0.35, 0);
+    keeperGroup.add(legL);
+    var legR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.7, 0.22), G3.mat(0x1e293b));
+    legR.position.set(0.2, 0.35, 0);
+    keeperGroup.add(legR);
+    keeperGroup.position.set(0, 0, GOAL_Z + 0.7);
+    scene.add(keeperGroup);
+
+    // Ball: white sphere with dark patches.
+    ballGroup = new THREE.Group();
+    var ballMesh = new THREE.Mesh(new THREE.SphereGeometry(0.45, 18, 12), G3.mat(0xffffff));
+    ballGroup.add(ballMesh);
+    var patchMat = G3.mat(0x1e293b);
+    var patchDirs = [[0, 0.45, 0], [0.42, 0.1, 0.1], [-0.42, 0.1, 0.1], [0.1, 0.1, 0.42], [-0.1, 0.1, -0.42], [0, -0.4, 0.15]];
+    for (var i = 0; i < patchDirs.length; i++) {
+      var p = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), patchMat);
+      p.position.set(patchDirs[i][0], patchDirs[i][1], patchDirs[i][2]);
+      ballGroup.add(p);
+    }
+    ballGroup.position.set(BALL_HOME.x, BALL_HOME.y, BALL_HOME.z);
+    scene.add(ballGroup);
+
+    // Aim ring shown while dragging.
+    aimRing = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.06, 8, 24),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+    aimRing.position.set(0, 1.2, GOAL_Z + 0.4);
+    aimRing.visible = false;
+    scene.add(aimRing);
+  }
+
+  function syncScene() {
+    if (!has3D) return;
+    ballGroup.position.set(ballFrom.x + (ballTo.x - ballFrom.x) * ballE(),
+      ballFrom.y + (ballTo.y - ballFrom.y) * ballE() + Math.sin(Math.PI * Math.min(1, ballT)) * 0.5,
+      ballFrom.z + (ballTo.z - ballFrom.z) * ballE());
+    keeperGroup.position.x = keeperX;
+    keeperGroup.position.y = keeperDive ? Math.sin(Math.PI * Math.min(1, diveT)) * 0.35 : 0;
+    keeperGroup.rotation.z = keeperDive ? -diveDir * 0.85 * Math.min(1, diveT) : 0;
+    keeperArmL.rotation.z = keeperDive ? 0.9 : 0.15;
+    keeperArmR.rotation.z = keeperDive ? -0.9 : -0.15;
+    if (aiming) {
+      aimRing.visible = true;
+      aimRing.position.set(aimX * 2.6, 0.3 + aimY * 1.7, GOAL_Z + 0.4);
+    } else {
+      aimRing.visible = false;
+    }
+  }
+
+  function ballE() {
+    var t = Math.min(1, ballT);
+    return t * t * (3 - 2 * t);
+  }
+
+  // ---- Logic (plain Math only) ----
   function reset() {
     kicks = 0; goals = 0; done = false;
-    keeperX = 180; keeperTarget = 180; keeperDive = false;
-    ball = { x: BALL.x, y: BALL.y, r: 16, tx: 0, ty: 0, t: 0, active: false };
-    flying = false; drag = null; aiming = false;
+    keeperX = 0; keeperTarget = 0; keeperDive = false; keeperStartX = 0; diveDir = 0; diveT = 0;
+    ballT = 0; ballFrom = { x: BALL_HOME.x, y: BALL_HOME.y, z: BALL_HOME.z };
+    ballTo = { x: BALL_HOME.x, y: BALL_HOME.y, z: BALL_HOME.z };
+    flying = false; pauseT = 0; aiming = false; aimX = 0; aimY = 0.5; idleT = 0;
+    state.running = true; state.score = 0; state.gameOver = false;
+    state.kicks = 0; state.goals = 0;
     kickEl.textContent = '0/5'; goalsEl.textContent = '0';
     msgEl.textContent = 'ဘောလုံးကို ဆွဲပြီး ဂိုးဘက် လွှတ်ပါ';
     over.style.display = 'none';
-    draw();
+    syncScene();
   }
 
-  function startKick(tx, ty) {
-    if (flying || done) return;
-    // clamp target inside/near goal area
-    tx = Math.max(40, Math.min(W - 40, tx));
-    ty = Math.max(40, Math.min(300, ty));
-    ball.tx = tx; ball.ty = ty; ball.t = 0; ball.active = true;
-    flying = true; aiming = false;
-    // keeper dives: picks a target biased toward the ball but with error
-    var err = (Math.random() - 0.5) * 130;
-    keeperTarget = Math.max(GOAL.x0 + 10, Math.min(GOAL.x1 - 10, tx + err));
+  function shootBall(ax, ay) {
+    if (flying || done || pauseT > 0) return false;
+    aimX = Math.max(-1, Math.min(1, ax));
+    aimY = Math.max(0, Math.min(1, ay));
+    var tx = aimX * 2.6;
+    var ty = 0.3 + aimY * 1.7;
+    ballFrom = { x: BALL_HOME.x, y: BALL_HOME.y, z: BALL_HOME.z };
+    ballTo = { x: tx, y: ty, z: GOAL_Z + 0.4 };
+    ballT = 0;
+    flying = true;
+    aiming = false;
+    // Keeper dives toward the ball with an error, same proportions as 2D.
+    var err = (Math.random() - 0.5) * 3.9;
+    keeperStartX = keeperX;
+    keeperTarget = Math.max(-2.7, Math.min(2.7, tx + err));
     keeperDive = true;
+    diveDir = keeperTarget >= keeperStartX ? 1 : -1;
+    diveT = 0;
     kicks++;
+    state.kicks = kicks;
     kickEl.textContent = kicks + '/5';
     msgEl.textContent = '...';
-    loop();
-  }
-
-  function loop() {
-    if (!flying) return;
-    raf = requestAnimationFrame(loop);
-    ball.t += 0.045;
-    var t = Math.min(1, ball.t);
-    var e = t * t * (3 - 2 * t);
-    ball.x = BALL.x + (ball.tx - BALL.x) * e;
-    ball.y = BALL.y + (ball.ty - BALL.y) * e;
-    ball.r = 16 - 6 * e;
-    if (keeperDive) {
-      keeperX += (keeperTarget - keeperX) * 0.12;
-    }
-    if (t >= 1) {
-      flying = false;
-      cancelAnimationFrame(raf);
-      judge();
-    }
-    draw();
+    return true;
   }
 
   function judge() {
-    var tx = ball.tx, ty = ball.ty;
-    var inMouth = tx > GOAL.x0 + 4 && tx < GOAL.x1 - 4 && ty < GOAL.y + 70;
-    var post = Math.abs(tx - GOAL.x0) < 10 || Math.abs(tx - GOAL.x1) < 10;
-    var saved = inMouth && Math.abs(tx - keeperX) < 46;
-    if (post && inMouth) {
+    var tx = ballTo.x, ty = ballTo.y;
+    var inMouth = Math.abs(tx) < GOAL_HALF && ty < GOAL_H;
+    var post = inMouth && Math.abs(tx) > 2.7;
+    var saved = inMouth && Math.abs(tx - keeperX) < 1.38;
+    if (post) {
       msgEl.textContent = 'ဂိုးတိုင်ထိသွားပြီ!';
     } else if (!inMouth) {
       msgEl.textContent = 'လွဲသွားပြီ!';
@@ -118,23 +271,18 @@
       msgEl.textContent = 'ဂိုးသမား ကာကွယ်လိုက်ပြီ!';
     } else {
       goals++;
+      state.goals = goals;
+      state.score = goals;
       goalsEl.textContent = goals;
       msgEl.textContent = 'ဂိုး!';
     }
-    ball.active = false;
-    setTimeout(function () {
-      if (kicks >= 5) endGame();
-      else {
-        ball.x = BALL.x; ball.y = BALL.y; ball.r = 16;
-        keeperX = 180; keeperTarget = 180; keeperDive = false;
-        msgEl.textContent = 'ဘောလုံးကို ဆွဲပြီး ဂိုးဘက် လွှတ်ပါ';
-        draw();
-      }
-    }, 1100);
+    pauseT = 1.1;
   }
 
   function endGame() {
     done = true;
+    state.running = false;
+    state.gameOver = true;
     if (goals > best) {
       best = goals;
       try { localStorage.setItem('parami-soccer-best', String(best)); } catch (e) {}
@@ -144,107 +292,105 @@
     over.style.display = 'block';
   }
 
-  function draw() {
-    // field
-    ctx.fillStyle = '#16a34a';
-    ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 3;
-    for (var i = 0; i < 6; i++) {
-      ctx.beginPath(); ctx.moveTo(0, 90 + i * 80); ctx.lineTo(W, 90 + i * 80); ctx.stroke();
+  function update(dt) {
+    idleT += dt;
+    if (!keeperDive && !done && !flying) {
+      keeperX = Math.sin(idleT * 1.2) * 0.25;
     }
-    ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke();
-    // penalty box
-    ctx.strokeStyle = 'rgba(255,255,255,.85)';
-    ctx.strokeRect(60, 60, 240, 120);
-    ctx.beginPath(); ctx.arc(180, 300, 60, 0, 6.283); ctx.stroke();
-    // goal
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(GOAL.x0 - 6, 40, 8, 76);
-    ctx.fillRect(GOAL.x1 - 2, 40, 8, 76);
-    ctx.fillRect(GOAL.x0 - 6, 40, GOAL.x1 - GOAL.x0 + 14, 8);
-    ctx.fillStyle = 'rgba(255,255,255,.18)';
-    ctx.fillRect(GOAL.x0, 48, GOAL.x1 - GOAL.x0, 62);
-    // net lines
-    ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1;
-    for (var nx = GOAL.x0; nx <= GOAL.x1; nx += 20) {
-      ctx.beginPath(); ctx.moveTo(nx, 48); ctx.lineTo(nx, 110); ctx.stroke();
+    if (flying) {
+      ballT += dt / 0.6;
+      if (keeperDive) {
+        diveT += dt / 0.6;
+        keeperX += (keeperTarget - keeperX) * Math.min(1, dt * 7);
+      }
+      if (ballT >= 1) {
+        flying = false;
+        keeperX = keeperTarget;
+        judge();
+      }
+    } else if (pauseT > 0) {
+      pauseT -= dt;
+      if (pauseT <= 0) {
+        pauseT = 0;
+        if (kicks >= 5) { endGame(); }
+        else {
+          ballFrom = { x: BALL_HOME.x, y: BALL_HOME.y, z: BALL_HOME.z };
+          ballTo = { x: BALL_HOME.x, y: BALL_HOME.y, z: BALL_HOME.z };
+          ballT = 0;
+          keeperX = 0; keeperTarget = 0; keeperDive = false; diveT = 0;
+          msgEl.textContent = 'ဘောလုံးကို ဆွဲပြီး ဂိုးဘက် လွှတ်ပါ';
+        }
+      }
     }
-    // keeper
-    var kx = keeperX, ky = 92;
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(kx - 13, ky - 14, 26, 30); // body
-    ctx.fillStyle = '#fca5a5';
-    ctx.beginPath(); ctx.arc(kx, ky - 20, 10, 0, 6.283); ctx.fill(); // head
-    ctx.strokeStyle = '#facc15'; ctx.lineWidth = 5; ctx.lineCap = 'round';
-    var reach = keeperDive ? 26 : 12;
-    ctx.beginPath(); ctx.moveTo(kx - 12, ky - 8); ctx.lineTo(kx - reach, ky - 18); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(kx + 12, ky - 8); ctx.lineTo(kx + reach, ky - 18); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(kx - 7, ky + 16); ctx.lineTo(kx - 10, ky + 32); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(kx + 7, ky + 16); ctx.lineTo(kx + 10, ky + 32); ctx.stroke();
-    // aim arrow
-    if (aiming && drag) {
-      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
-      ctx.beginPath(); ctx.moveTo(BALL.x, BALL.y); ctx.lineTo(drag.x, drag.y); ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath(); ctx.arc(drag.x, drag.y, 6, 0, 6.283); ctx.fill();
-    }
-    // ball
-    if (!done || ball.active) {
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, 6.283); ctx.fill();
-      ctx.fillStyle = '#1e293b';
-      ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r * 0.35, 0, 6.283); ctx.fill();
-      ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r * 0.7, 0, 6.283); ctx.stroke();
-    }
-    // penalty spot
-    ctx.fillStyle = 'rgba(255,255,255,.7)';
-    ctx.beginPath(); ctx.arc(BALL.x, BALL.y, 4, 0, 6.283); ctx.fill();
+    syncScene();
+    if (has3D && renderer) renderer.render(scene, camera);
   }
 
+  // ---- Input: drag from the ball and flick up toward a goal corner ----
+  var dragStart = null;
   function toGame(clientX, clientY) {
     var r = cv.getBoundingClientRect();
     return { x: (clientX - r.left) * (W / r.width), y: (clientY - r.top) * (H / r.height) };
   }
+  function aimFromPoint(p) {
+    aimX = Math.max(-1, Math.min(1, ((p.x / W) * 2 - 1) * 1.15));
+    aimY = Math.max(0, Math.min(1, 1 - p.y / H));
+  }
+  function press(p) {
+    if (flying || done || pauseT > 0) return;
+    dragStart = p; aiming = true; aimFromPoint(p);
+  }
+  function move(p) {
+    if (!aiming) return;
+    aimFromPoint(p);
+  }
+  function release(p) {
+    if (!aiming || !dragStart) return;
+    aiming = false;
+    var d = dragStart; dragStart = null;
+    if (p.y < d.y - 30) shootBall(aimX, aimY);
+    syncScene();
+  }
   cv.addEventListener('touchstart', function (e) {
     e.preventDefault();
-    if (flying || done) return;
-    var p = toGame(e.touches[0].clientX, e.touches[0].clientY);
-    drag = p; aiming = true;
+    press(toGame(e.touches[0].clientX, e.touches[0].clientY));
   }, { passive: false });
   cv.addEventListener('touchmove', function (e) {
     e.preventDefault();
-    if (!aiming) return;
-    drag = toGame(e.touches[0].clientX, e.touches[0].clientY);
-    draw();
+    move(toGame(e.touches[0].clientX, e.touches[0].clientY));
   }, { passive: false });
   cv.addEventListener('touchend', function (e) {
     e.preventDefault();
-    if (!aiming || !drag) return;
-    aiming = false;
-    var d = drag; drag = null;
-    if (d.y < BALL.y - 30) startKick(d.x, d.y);
-    else draw();
+    release(toGame(e.changedTouches[0].clientX, e.changedTouches[0].clientY));
   }, { passive: false });
-  cv.addEventListener('mousedown', function (e) {
-    if (flying || done) return;
-    drag = toGame(e.clientX, e.clientY); aiming = true;
-  });
-  cv.addEventListener('mousemove', function (e) {
-    if (!aiming) return;
-    drag = toGame(e.clientX, e.clientY);
-    draw();
-  });
-  cv.addEventListener('mouseup', function () {
-    if (!aiming || !drag) return;
-    aiming = false;
-    var d = drag; drag = null;
-    if (d.y < BALL.y - 30) startKick(d.x, d.y);
-    else draw();
+  cv.addEventListener('mousedown', function (e) { press(toGame(e.clientX, e.clientY)); });
+  cv.addEventListener('mousemove', function (e) { move(toGame(e.clientX, e.clientY)); });
+  cv.addEventListener('mouseup', function (e) { release(toGame(e.clientX, e.clientY)); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowLeft') shootBall(-0.8, 0.5);
+    else if (e.key === 'ArrowRight') shootBall(0.8, 0.5);
+    else if (e.key === 'ArrowUp') shootBall(0, 0.9);
+    else if (e.key === 'ArrowDown') shootBall(0, 0.1);
   });
   document.getElementById('again').addEventListener('click', reset);
+
+  window.__game = {
+    state: state, start: reset, reset: reset, update: update,
+    shootBall: shootBall,
+    get kicks() { return kicks; },
+    get goals() { return goals; },
+    get keeperX() { return keeperX; },
+    get ballTo() { return ballTo; }
+  };
+
   reset();
+  var last = Date.now();
+  (function loop() {
+    requestAnimationFrame(loop);
+    var now = Date.now();
+    update((now - last) / 1000);
+    last = now;
+  })();
 })();
 </script>
 </body>

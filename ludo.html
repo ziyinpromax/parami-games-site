@@ -6,34 +6,32 @@
 <title>လူဒို — Parami Online Game</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: sans-serif; background: #fef3c7; color: #1e293b; text-align: center;
+  body { font-family: sans-serif; background: #111827; color: #fff; text-align: center;
     min-height: 100vh; display: flex; flex-direction: column; align-items: center; }
-  h1 { font-size: 20px; margin: 10px 0 2px; color: #7c2d12; }
-  #status { font-size: 16px; font-weight: bold; margin: 4px 0 8px; min-height: 22px; }
+  h1 { font-size: 20px; margin: 10px 0 2px; }
+  #status { font-size: 16px; font-weight: bold; margin: 4px 0 2px; min-height: 22px; }
+  #wins { font-size: 14px; color: #9ca3af; margin: 0 0 8px; }
   #wrap { position: relative; width: 100%; max-width: 420px; }
-  canvas { width: 100%; display: block; touch-action: none; border-radius: 8px; }
+  canvas { width: 100%; display: block; touch-action: none; border-radius: 8px; background: #1f2937; }
   .controls { display: flex; gap: 14px; align-items: center; justify-content: center; margin: 12px 0 4px; }
-  #dice { width: 58px; height: 58px; background: #fff; border: 2px solid #1e293b; border-radius: 12px;
-    display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
-    padding: 7px; }
-  #dice .pip { width: 10px; height: 10px; border-radius: 50%; background: #1e293b; margin: auto; visibility: hidden; }
-  #dice .pip.on { visibility: visible; }
   #rollBtn { font-size: 17px; font-weight: bold; background: #dc2626; color: #fff; border: 0;
     border-radius: 10px; padding: 14px 22px; cursor: pointer; }
   #rollBtn:disabled { background: #9ca3af; cursor: default; }
-  .hint { font-size: 13px; color: #78350f; margin: 8px 14px; line-height: 1.5; }
+  .hint { font-size: 13px; color: #9ca3af; margin: 8px 14px; line-height: 1.5; }
+  #nogl { display: none; font-size: 13px; color: #fbbf24; margin: 6px 14px; }
   .overlay { position: absolute; left: 0; right: 0; top: 34%; background: rgba(0,0,0,.85);
     padding: 20px; border-radius: 12px; margin: 0 20px; display: none; }
   .overlay h2 { font-size: 22px; margin-bottom: 6px; color: #fff; }
   .overlay p { font-size: 15px; margin-bottom: 14px; color: #e2e8f0; }
   .overlay button { font-size: 17px; font-weight: bold; background: #dc2626; color: #fff; border: 0;
     border-radius: 10px; padding: 12px 26px; cursor: pointer; }
-  .back { display: block; margin: 10px 0 16px; color: #2563eb; font-size: 14px; }
+  .back { display: block; margin: 10px 0 16px; color: #93c5fd; font-size: 14px; }
 </style>
 </head>
 <body>
 <h1>လူဒို</h1>
 <div id="status">မင်းအလှည့် — အန်စာလှိမ့်ပါ</div>
+<div id="wins">နိုင်ပွဲ: <b id="winsN">0</b> ပွဲ</div>
 <div id="wrap">
   <canvas id="cv" width="480" height="480"></canvas>
   <div class="overlay" id="over">
@@ -43,17 +41,17 @@
   </div>
 </div>
 <div class="controls">
-  <div id="dice"></div>
   <button id="rollBtn">အန်စာလှိမ့်မည်</button>
 </div>
+<p id="nogl">3D မရပါ — ဂိမ်းစက်ဝိုင်းကတော့ ဆက်ဆော့လို့ရပါတယ်</p>
 <p class="hint">6 ရမှ ထွက်လို့ရတယ် — 6 ရရင် တစ်လှည့်ထပ်ရ။ ပြိုင်ဘက်ကို နင်းမိရင် ပြန်စရမယ် (ကြယ်ကွက်က လုံခြုံတယ်)။ ရွှေ့နိုင်တဲ့ အရုပ်ကို နှိပ်ပါ။</p>
 <a class="back" href="index.html">ဂိမ်းစာရင်းသို့ ပြန်သွားမည်</a>
+<script src="lib/three.min.js"></script>
+<script src="lib/g3.js"></script>
 <script>
 (function () {
   var cv = document.getElementById('cv');
-  var ctx = cv.getContext('2d');
   var statusEl = document.getElementById('status');
-  var diceEl = document.getElementById('dice');
   var rollBtn = document.getElementById('rollBtn');
   var over = document.getElementById('over');
   var overTitle = document.getElementById('overTitle');
@@ -90,11 +88,23 @@
     yellow: [[10,10],[10,13],[13,10],[13,13]]
   };
   var COLORS = { red: '#dc2626', blue: '#2563eb', green: '#16a34a', yellow: '#eab308' };
+  var COLORS3 = { red: 0xdc2626, blue: 0x2563eb, green: 0x16a34a, yellow: 0xeab308 };
   var SAFE = {};
   [[6,1],[1,8],[8,13],[12,6],[6,2],[2,8],[8,12],[12,8]].forEach(function (p) { SAFE[p[0] + ',' + p[1]] = true; });
   var PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  // dice face values on box sides [+x, -x, +y, -y, +z, -z]; opposites add to 7
+  var DICE_FACES = [1, 6, 2, 5, 3, 4];
+  // rotation (x,y,z) that brings each value to the top (+y face)
+  var DICE_TOP = { 1: [0, 0, Math.PI / 2], 2: [0, 0, 0], 3: [-Math.PI / 2, 0, 0],
+    4: [Math.PI / 2, 0, 0], 5: [Math.PI, 0, 0], 6: [0, 0, -Math.PI / 2] };
 
   var players, turn, dice, rolled, movable, done, aiTimer, pulse;
+  var state = { running: true, score: 0, gameOver: false };
+  // best = wins vs the phone (ludo is win/lose, not a points game)
+  var wins = (window.G3 ? G3.best('parami-ludo-best') : 0);
+  state.score = wins;
+  var winsEl = document.getElementById('winsN');
+  if (winsEl) winsEl.textContent = wins;
 
   function tokenCell(pl, tok) {
     if (tok.pos < 0) return BASE_POS[pl][tok.i];
@@ -103,29 +113,285 @@
     return [7, 7];
   }
 
+  // ---------- 3D view (guarded: logic runs even without WebGL) ----------
+  var renderer = null, scene = null, camera = null, boardMesh = null, has3D = false;
+  var diceGroup = null, diceMesh = null, diceSpinning = false, diceSpinT = 0, diceTarget = [0, 0, 0];
+  var diceAfter = null, pawnGroups = {}, ringMeshes = {};
+  function hexNum(hexStr) { return parseInt(hexStr.slice(1), 16); }
+  function cellX(c) { return c - 7; }
+  function cellZ(r) { return r - 7; }
+
+  function pipTexture(v) {
+    if (!THREE.CanvasTexture) return null;
+    var c = document.createElement('canvas');
+    c.width = 128; c.height = 128;
+    var g = c.getContext('2d');
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, 128, 128);
+    g.fillStyle = (v === 1 || v === 4) ? '#dc2626' : '#1e293b';
+    var pts = PIPS[v];
+    for (var i = 0; i < pts.length; i++) {
+      var px = 32 + (pts[i] % 3) * 32;
+      var py = 32 + Math.floor(pts[i] / 3) * 32;
+      g.beginPath();
+      g.arc(px, py, 11, 0, 6.283);
+      g.fill();
+    }
+    return new THREE.CanvasTexture(c);
+  }
+
+  function buildBoard() {
+    // base slab
+    boardMesh = new THREE.Mesh(new THREE.BoxGeometry(15.8, 0.5, 15.8),
+      new THREE.MeshLambertMaterial({ color: 0xfff6dd }));
+    boardMesh.position.y = -0.26;
+    scene.add(boardMesh);
+    // path tiles, grouped by colour (one instanced mesh per colour when possible)
+    var byColor = { '#ffffff': [], '#dc2626': [], '#2563eb': [], '#16a34a': [], '#eab308': [] };
+    for (var r = 0; r < 15; r++) {
+      for (var c = 0; c < 15; c++) {
+        var inCorner = (r < 6 && c < 6) || (r < 6 && c > 8) || (r > 8 && c < 6) || (r > 8 && c > 8);
+        var center = (r >= 6 && r <= 8 && c >= 6 && c <= 8);
+        if (inCorner || center) continue;
+        var col = null;
+        if (r === 7 && c >= 1 && c <= 5) col = COLORS.red;
+        else if (c === 7 && r >= 1 && r <= 5) col = COLORS.blue;
+        else if (r === 7 && c >= 9 && c <= 13) col = COLORS.green;
+        else if (c === 7 && r >= 9 && r <= 13) col = COLORS.yellow;
+        else if (r === 6 && c === 1) col = COLORS.red;
+        else if (r === 1 && c === 8) col = COLORS.blue;
+        else if (r === 8 && c === 13) col = COLORS.green;
+        else if (r === 12 && c === 6) col = COLORS.yellow;
+        byColor[col || '#ffffff'].push([c, r]);
+      }
+    }
+    Object.keys(byColor).forEach(function (col) {
+      var cells = byColor[col];
+      if (cells.length === 0) return;
+      var mat = new THREE.MeshLambertMaterial({ color: hexNum(col) });
+      if (THREE.InstancedMesh && THREE.Object3D) {
+        var inst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.96, 0.08, 0.96), mat, cells.length);
+        var dummy = new THREE.Object3D();
+        for (var i = 0; i < cells.length; i++) {
+          dummy.position.set(cellX(cells[i][0]), 0.04, cellZ(cells[i][1]));
+          dummy.updateMatrix();
+          inst.setMatrixAt(i, dummy.matrix);
+        }
+        scene.add(inst);
+      } else {
+        cells.forEach(function (cell) {
+          var t = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.08, 0.96), mat);
+          t.position.set(cellX(cell[0]), 0.04, cellZ(cell[1]));
+          scene.add(t);
+        });
+      }
+    });
+    // home corners: coloured slab + white inner slab + base discs
+    var corners = [
+      { r0: 0, c0: 0, pl: 'red' },
+      { r0: 0, c0: 9, pl: 'green' },
+      { r0: 9, c0: 9, pl: 'yellow' },
+      { r0: 9, c0: 0, pl: 'blue' }
+    ];
+    corners.forEach(function (cn) {
+      var cx = cellX(cn.c0 + 3), cz = cellZ(cn.r0 + 3);
+      var slab = new THREE.Mesh(new THREE.BoxGeometry(6, 0.3, 6),
+        new THREE.MeshLambertMaterial({ color: COLORS3[cn.pl] }));
+      slab.position.set(cx, 0.15, cz);
+      scene.add(slab);
+      var inner = new THREE.Mesh(new THREE.BoxGeometry(4, 0.34, 4),
+        new THREE.MeshLambertMaterial({ color: 0xffffff }));
+      inner.position.set(cx, 0.17, cz);
+      scene.add(inner);
+      BASE_POS[cn.pl].forEach(function (p) {
+        var disc = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.1, 12),
+          new THREE.MeshLambertMaterial({ color: COLORS3[cn.pl] }));
+        disc.position.set(cellX(p[1]), 0.38, cellZ(p[0]));
+        scene.add(disc);
+        var discIn = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.12, 12),
+          new THREE.MeshLambertMaterial({ color: 0xffffff }));
+        discIn.position.set(cellX(p[1]), 0.4, cellZ(p[0]));
+        scene.add(discIn);
+      });
+    });
+    // centre: four coloured quarters (top green, right yellow, bottom blue, left red)
+    var quarters = [
+      { x: 0, z: -0.75, col: COLORS3.green },
+      { x: 0.75, z: 0, col: COLORS3.yellow },
+      { x: 0, z: 0.75, col: COLORS3.blue },
+      { x: -0.75, z: 0, col: COLORS3.red }
+    ];
+    quarters.forEach(function (q) {
+      var m = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 1.5),
+        new THREE.MeshLambertMaterial({ color: q.col }));
+      m.position.set(q.x, 0.06, q.z);
+      scene.add(m);
+    });
+    // safe squares: small gold markers
+    Object.keys(SAFE).forEach(function (key) {
+      var parts = key.split(',');
+      var sr = parseInt(parts[0], 10), sc = parseInt(parts[1], 10);
+      var mk;
+      if (THREE.OctahedronGeometry) {
+        mk = new THREE.Mesh(new THREE.OctahedronGeometry(0.26),
+          new THREE.MeshLambertMaterial({ color: 0xf59e0b }));
+      } else {
+        mk = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.5, 4),
+          new THREE.MeshLambertMaterial({ color: 0xf59e0b }));
+      }
+      mk.position.set(cellX(sc), 0.32, cellZ(sr));
+      scene.add(mk);
+    });
+    // dice pedestal + 3D dice beside the board
+    var ped = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.18, 12),
+      new THREE.MeshLambertMaterial({ color: 0x334155 }));
+    ped.position.set(8.7, 0.09, 0);
+    scene.add(ped);
+    var mats = [];
+    for (var f = 0; f < 6; f++) {
+      var tex = pipTexture(DICE_FACES[f]);
+      mats.push(tex
+        ? new THREE.MeshLambertMaterial({ map: tex })
+        : new THREE.MeshLambertMaterial({ color: 0xffffff }));
+    }
+    diceMesh = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.15, 1.15), mats);
+    diceGroup = new THREE.Group();
+    diceGroup.add(diceMesh);
+    diceGroup.position.set(8.7, 0.78, 0);
+    diceGroup.rotation.set(0, 0, Math.PI / 2);
+    scene.add(diceGroup);
+  }
+
+  try {
+    if (window.THREE && window.G3) {
+      renderer = G3.renderer(cv);
+      if (renderer) {
+        scene = G3.sunsetScene(0x2a1a4a);
+        camera = new THREE.PerspectiveCamera(50, (cv.clientWidth || 480) / (cv.clientHeight || 480), 0.1, 100);
+        camera.position.set(0, 17, 11.5);
+        camera.lookAt(0, 0, 0.3);
+        buildBoard();
+        has3D = true;
+      }
+    }
+  } catch (e) { renderer = null; scene = null; camera = null; has3D = false; }
+  if (!has3D) { document.getElementById('nogl').style.display = 'block'; }
+
+  function makePawnMesh(pl) {
+    var g = new THREE.Group();
+    var col = COLORS3[pl];
+    var baseM = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 0.14, 10),
+      new THREE.MeshLambertMaterial({ color: col }));
+    baseM.position.y = 0.07;
+    g.add(baseM);
+    var body = new THREE.Mesh(new THREE.ConeGeometry(0.27, 0.6, 10),
+      new THREE.MeshLambertMaterial({ color: col }));
+    body.position.y = 0.42;
+    g.add(body);
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8),
+      new THREE.MeshLambertMaterial({ color: col }));
+    head.position.y = 0.85;
+    g.add(head);
+    var dot = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6),
+      new THREE.MeshLambertMaterial({ color: 0xffffff }));
+    dot.position.y = 1.04;
+    g.add(dot);
+    return g;
+  }
+
+  function rebuildPawns() {
+    if (!has3D) return;
+    Object.keys(pawnGroups).forEach(function (k) { scene.remove(pawnGroups[k]); });
+    Object.keys(ringMeshes).forEach(function (k) { scene.remove(ringMeshes[k]); });
+    pawnGroups = {};
+    ringMeshes = {};
+    ['red', 'blue'].forEach(function (pl) {
+      players[pl].forEach(function (tok) {
+        var g = makePawnMesh(pl);
+        scene.add(g);
+        pawnGroups[pl + tok.i] = g;
+        var ring = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.46, 16),
+          new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
+        ring.rotation.x = -Math.PI / 2;
+        ring.visible = false;
+        scene.add(ring);
+        ringMeshes[pl + tok.i] = ring;
+      });
+    });
+  }
+
+  var STACK_OFF = [[-0.19, -0.19], [0.19, -0.19], [-0.19, 0.19], [0.19, 0.19],
+    [0, 0], [-0.28, 0], [0.28, 0], [0, -0.28]];
+  function syncPawns() {
+    if (!has3D) return;
+    var onCell = {};
+    ['red', 'blue'].forEach(function (pl) {
+      players[pl].forEach(function (tok) {
+        var pos = tokenCell(pl, tok);
+        var key = pos[0] + ',' + pos[1];
+        onCell[key] = (onCell[key] || 0) + 1;
+        var off = STACK_OFF[(onCell[key] - 1) % 8];
+        var g = pawnGroups[pl + tok.i];
+        if (!g) return;
+        g.position.set(cellX(pos[1]) + off[0], 0, cellZ(pos[0]) + off[1]);
+        var ring = ringMeshes[pl + tok.i];
+        if (ring) {
+          var mov = (pl === 'red' && turn === 'red' && rolled &&
+            movable.some(function (m) { return m.tok === tok; }));
+          ring.visible = !!mov;
+          ring.position.set(g.position.x, 0.1, g.position.z);
+          var s = 1 + Math.sin(pulse / 6) * 0.12;
+          ring.scale.set(s, s, s);
+        }
+      });
+    });
+  }
+
+  function tickDice() {
+    if (!diceSpinning || !diceGroup) return;
+    diceSpinT--;
+    diceGroup.rotation.x += 0.45;
+    diceGroup.rotation.y += 0.6;
+    diceGroup.position.y = 0.78 + Math.abs(Math.sin(diceSpinT * 0.5)) * 0.9;
+    if (diceSpinT <= 0) {
+      diceSpinning = false;
+      diceGroup.rotation.set(diceTarget[0], diceTarget[1], diceTarget[2]);
+      diceGroup.position.y = 0.78;
+      var cb = diceAfter;
+      diceAfter = null;
+      if (cb) cb();
+    }
+  }
+
+  function render3D() {
+    if (!has3D) return;
+    pulse++;
+    tickDice();
+    syncPawns();
+    if (renderer) renderer.render(scene, camera);
+  }
+  function loop3D() {
+    render3D();
+    requestAnimationFrame(loop3D);
+  }
+
+  // ---------- game logic (plain JS Math only) ----------
   function reset() {
     players = {
       red: [0, 1, 2, 3].map(function (i) { return { i: i, pos: -1 }; }),
       blue: [0, 1, 2, 3].map(function (i) { return { i: i, pos: -1 }; })
     };
     turn = 'red'; dice = 1; rolled = false; movable = []; done = false; aiTimer = null; pulse = 0;
+    state.running = true; state.score = 0; state.gameOver = false;
     over.style.display = 'none';
     setStatus('မင်းအလှည့် — အန်စာလှိမ့်ပါ');
     rollBtn.disabled = false;
-    drawDice(1);
-    draw();
+    rebuildPawns();
+    if (diceGroup) diceGroup.rotation.set(0, 0, Math.PI / 2);
+    syncPawns();
   }
 
   function setStatus(t) { statusEl.textContent = t; }
-
-  function drawDice(v) {
-    diceEl.innerHTML = '';
-    for (var i = 0; i < 9; i++) {
-      var d = document.createElement('div');
-      d.className = 'pip' + (PIPS[v].indexOf(i) >= 0 ? ' on' : '');
-      diceEl.appendChild(d);
-    }
-  }
 
   function validMoves(pl, d) {
     var out = [];
@@ -138,40 +404,45 @@
     return out;
   }
 
-  function rollDiceAnim(cb) {
-    var n = 0;
-    var iv = setInterval(function () {
-      drawDice(1 + Math.floor(Math.random() * 6));
-      n++;
-      if (n >= 8) {
-        clearInterval(iv);
-        var v = 1 + Math.floor(Math.random() * 6);
-        drawDice(v);
-        cb(v);
-      }
-    }, 70);
+  function afterRoll(v) {
+    dice = v;
+    movable = validMoves(turn, v);
+    if (movable.length === 0) {
+      setStatus((turn === 'red' ? 'မင်း' : 'ဖုန်း') + ' — ရွှေ့စရာမရှိ (' + v + ')');
+      setTimeout(nextTurn, 900);
+      return;
+    }
+    if (turn === 'red') {
+      setStatus('မင်းအလှည့် — ရွှေ့နိုင်တဲ့ အရုပ်ကို နှိပ်ပါ (' + v + ')');
+      syncPawns();
+    } else {
+      setTimeout(aiMove, 700);
+    }
   }
 
-  function doRoll() {
-    if (done || rolled) return;
+  // roll the dice; pass a value 1-6 to force it (tests). Returns false if not allowed.
+  function rollDice(forced) {
+    if (done || rolled) return false;
     rolled = true;
     rollBtn.disabled = true;
-    rollDiceAnim(function (v) {
-      dice = v;
-      movable = validMoves(turn, v);
-      if (movable.length === 0) {
-        setStatus((turn === 'red' ? 'မင်း' : 'ဖုန်း') + ' — ရွှေ့စရာမရှိ (' + v + ')');
-        setTimeout(nextTurn, 900);
-        return;
-      }
-      if (turn === 'red') {
-        setStatus('မင်းအလှည့် — ရွှေ့နိုင်တဲ့ အရုပ်ကို နှိပ်ပါ (' + v + ')');
-        draw();
+    var v = (forced >= 1 && forced <= 6) ? forced : (1 + Math.floor(Math.random() * 6));
+    if (has3D && diceGroup) {
+      diceTarget = DICE_TOP[v];
+      if (forced >= 1 && forced <= 6) {
+        diceGroup.rotation.set(diceTarget[0], diceTarget[1], diceTarget[2]);
+        diceGroup.position.y = 0.78;
+        afterRoll(v);
       } else {
-        setTimeout(aiMove, 700);
+        diceSpinning = true;
+        diceSpinT = 10;
+        diceAfter = function () { afterRoll(v); };
       }
-    });
+    } else {
+      afterRoll(v);
+    }
+    return true;
   }
+  function doRoll() { return rollDice(); }
 
   function applyMove(pl, mv) {
     var tok = mv.tok;
@@ -211,7 +482,7 @@
         setStatus('ဖုန်း 6 ရလို့ တစ်လှည့်ထပ်ရ');
         setTimeout(function () { if (!done) { rolled = false; doRoll(); } }, 800);
       }
-      draw();
+      syncPawns();
       return;
     }
     turn = (turn === 'red') ? 'blue' : 'red';
@@ -225,13 +496,20 @@
       rollBtn.disabled = true;
       setTimeout(function () { if (!done) doRoll(); }, 800);
     }
-    draw();
+    syncPawns();
   }
 
   function finishMove(pl) {
-    draw();
+    syncPawns();
     if (checkWin(pl)) {
       done = true;
+      state.running = false; state.gameOver = true;
+      if (pl === 'red') {
+        wins++;
+        if (window.G3) G3.setBest('parami-ludo-best', wins);
+        state.score = wins;
+        if (winsEl) winsEl.textContent = wins;
+      }
       overTitle.textContent = (pl === 'red') ? 'နိုင်ပြီ!' : 'ရှုံးသွားပြီ!';
       overText.textContent = (pl === 'red')
         ? 'မင်းအရုပ် ၄ ခုလုံး အိမ်ရောက်ပြီ — တော်လိုက်တာ!'
@@ -245,7 +523,7 @@
   function aiMove() {
     if (done || turn !== 'blue') return;
     // priority: capture > leave base > finish > furthest token
-    var best = null, bestScore = -1;
+    var bestMv = null, bestScore = -1;
     movable.forEach(function (mv) {
       var s = 0;
       var tok = mv.tok;
@@ -264,25 +542,65 @@
         }
       }
       s += tok.pos / 10;
-      if (s > bestScore) { bestScore = s; best = mv; }
+      if (s > bestScore) { bestScore = s; bestMv = mv; }
     });
-    if (best) {
-      applyMove('blue', best);
+    if (bestMv) {
+      applyMove('blue', bestMv);
       setStatus('ဖုန်း ရွှေ့ပြီးပြီ (' + dice + ')');
     }
     finishMove('blue');
   }
 
-  function cellAt(clientX, clientY) {
+  // move one of the player's pawns by its index (0-3); returns true when moved
+  function movePawn(i) {
+    if (done || turn !== 'red' || !rolled || movable.length === 0) return false;
+    for (var k = 0; k < movable.length; k++) {
+      if (movable[k].tok.i === i) {
+        applyMove('red', movable[k]);
+        movable = [];
+        finishMove('red');
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function pickCell(clientX, clientY) {
     var r = cv.getBoundingClientRect();
-    var x = (clientX - r.left) * (480 / r.width);
-    var y = (clientY - r.top) * (480 / r.height);
-    return { r: Math.floor(y / CELL), c: Math.floor(x / CELL) };
+    var nx = (clientX - r.left) / r.width;
+    var ny = (clientY - r.top) / r.height;
+    if (has3D && window.THREE && THREE.Raycaster && camera && boardMesh) {
+      try {
+        var rc = new THREE.Raycaster();
+        rc.setFromCamera({ x: nx * 2 - 1, y: -(ny * 2 - 1) }, camera);
+        var hits = rc.intersectObject(boardMesh);
+        if (hits.length > 0) {
+          var p = hits[0].point;
+          return { r: Math.round(p.z + 7), c: Math.round(p.x + 7) };
+        }
+      } catch (e) {}
+    }
+    return { r: Math.floor(ny * 15), c: Math.floor(nx * 15) };
+  }
+
+  function diceHit(clientX, clientY) {
+    if (!has3D || !diceMesh) return false;
+    if (!window.THREE || !THREE.Raycaster) return false;
+    try {
+      var r = cv.getBoundingClientRect();
+      var nx = (clientX - r.left) / r.width;
+      var ny = (clientY - r.top) / r.height;
+      var rc = new THREE.Raycaster();
+      rc.setFromCamera({ x: nx * 2 - 1, y: -(ny * 2 - 1) }, camera);
+      return rc.intersectObject(diceMesh).length > 0;
+    } catch (e) { return false; }
   }
 
   cv.addEventListener('click', function (e) {
-    if (done || turn !== 'red' || !rolled || movable.length === 0) return;
-    var cell = cellAt(e.clientX, e.clientY);
+    if (done) return;
+    if (turn === 'red' && !rolled && diceHit(e.clientX, e.clientY)) { doRoll(); return; }
+    if (turn !== 'red' || !rolled || movable.length === 0) return;
+    var cell = pickCell(e.clientX, e.clientY);
     for (var i = 0; i < movable.length; i++) {
       var mv = movable[i];
       var pos = tokenCell('red', mv.tok);
@@ -295,117 +613,22 @@
     }
   });
 
-  function drawStar(cx, cy, r) {
-    ctx.fillStyle = '#f59e0b';
-    ctx.beginPath();
-    for (var i = 0; i < 8; i++) {
-      var a = -Math.PI / 2 + i * Math.PI / 4;
-      var rr = (i % 2 === 0) ? r : r * 0.45;
-      var x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.closePath(); ctx.fill();
-  }
-
-  function draw() {
-    pulse++;
-    ctx.clearRect(0, 0, 480, 480);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, 480, 480);
-    // home corners
-    var corners = [
-      { r0: 0, c0: 0, color: COLORS.red },
-      { r0: 0, c0: 9, color: COLORS.green },
-      { r0: 9, c0: 9, color: COLORS.yellow },
-      { r0: 9, c0: 0, color: COLORS.blue }
-    ];
-    corners.forEach(function (cn) {
-      ctx.fillStyle = cn.color;
-      ctx.fillRect(cn.c0 * CELL, cn.r0 * CELL, CELL * 6, CELL * 6);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect((cn.c0 + 1) * CELL, (cn.r0 + 1) * CELL, CELL * 4, CELL * 4);
-    });
-    // path cells + home columns
-    for (var r = 0; r < 15; r++) {
-      for (var c = 0; c < 15; c++) {
-        var inCorner = (r < 6 && c < 6) || (r < 6 && c > 8) || (r > 8 && c < 6) || (r > 8 && c > 8);
-        var center = (r >= 6 && r <= 8 && c >= 6 && c <= 8);
-        if (inCorner || center) continue;
-        var col = null;
-        if (r === 7 && c >= 1 && c <= 5) col = COLORS.red;
-        else if (c === 7 && r >= 1 && r <= 5) col = COLORS.blue;
-        else if (r === 7 && c >= 9 && c <= 13) col = COLORS.green;
-        else if (c === 7 && r >= 9 && r <= 13) col = COLORS.yellow;
-        else if (r === 6 && c === 1) col = COLORS.red;
-        else if (r === 1 && c === 8) col = COLORS.blue;
-        else if (r === 8 && c === 13) col = COLORS.green;
-        else if (r === 12 && c === 6) col = COLORS.yellow;
-        ctx.fillStyle = col || '#ffffff';
-        ctx.fillRect(c * CELL, r * CELL, CELL, CELL);
-        ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1;
-        ctx.strokeRect(c * CELL + 0.5, r * CELL + 0.5, CELL - 1, CELL - 1);
-        if (!col && SAFE[r + ',' + c]) drawStar(c * CELL + CELL / 2, r * CELL + CELL / 2, 9);
-      }
-    }
-    // center triangles
-    var cx = 7.5 * CELL, cy = 7.5 * CELL;
-    var tris = [
-      { pts: [[6, 6], [6, 9], [7.5, 7.5]], color: COLORS.green },
-      { pts: [[6, 9], [9, 9], [7.5, 7.5]], color: COLORS.yellow },
-      { pts: [[9, 9], [9, 6], [7.5, 7.5]], color: COLORS.blue },
-      { pts: [[9, 6], [6, 6], [7.5, 7.5]], color: COLORS.red }
-    ];
-    tris.forEach(function (t) {
-      ctx.fillStyle = t.color;
-      ctx.beginPath();
-      ctx.moveTo(t.pts[0][1] * CELL, t.pts[0][0] * CELL);
-      ctx.lineTo(t.pts[1][1] * CELL, t.pts[1][0] * CELL);
-      ctx.lineTo(t.pts[2][0], t.pts[2][1]);
-      ctx.closePath(); ctx.fill();
-    });
-    // base circles
-    ['red', 'blue', 'green', 'yellow'].forEach(function (pl) {
-      BASE_POS[pl].forEach(function (p) {
-        ctx.fillStyle = COLORS[pl];
-        ctx.beginPath(); ctx.arc((p[1] + 0.5) * CELL, (p[0] + 0.5) * CELL, 13, 0, 6.283); ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath(); ctx.arc((p[1] + 0.5) * CELL, (p[0] + 0.5) * CELL, 9, 0, 6.283); ctx.fill();
-      });
-    });
-    // tokens
-    var onCell = {};
-    ['red', 'blue'].forEach(function (pl) {
-      players[pl].forEach(function (tok) {
-        var pos = tokenCell(pl, tok);
-        var key = pos[0] + ',' + pos[1];
-        onCell[key] = (onCell[key] || 0) + 1;
-        var n = onCell[key];
-        var off = [[-6, -6], [6, -6], [-6, 6], [6, 6], [0, 0], [-9, 0], [9, 0], [0, -9]][(n - 1) % 8];
-        var x = (pos[1] + 0.5) * CELL + off[0];
-        var y = (pos[0] + 0.5) * CELL + off[1];
-        var movableHere = (pl === 'red' && turn === 'red' && rolled && movable.some(function (m) { return m.tok === tok; }));
-        if (movableHere) {
-          ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3;
-          ctx.beginPath(); ctx.arc(x, y, 15 + Math.sin(pulse / 6) * 2, 0, 6.283); ctx.stroke();
-        }
-        ctx.fillStyle = COLORS[pl];
-        ctx.beginPath(); ctx.arc(x, y, 12, 0, 6.283); ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath(); ctx.arc(x, y, 7, 0, 6.283); ctx.fill();
-        ctx.fillStyle = COLORS[pl];
-        ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 6.283); ctx.fill();
-      });
-    });
-    if (!done && turn === 'red' && rolled) {
-      var self = this;
-      setTimeout(function () { if (!done && turn === 'red' && rolled) draw(); }, 200);
-    }
-  }
-
   rollBtn.addEventListener('click', doRoll);
-  diceEl.addEventListener('click', function () { if (turn === 'red' && !rolled && !done) doRoll(); });
   document.getElementById('again').addEventListener('click', reset);
+
+  window.__game = {
+    state: state,
+    start: reset,
+    update: function () { render3D(); },
+    rollDice: rollDice,
+    doRoll: doRoll,
+    movePawn: movePawn,
+    aiMove: aiMove,
+    nextTurn: nextTurn,
+    validMoves: validMoves
+  };
   reset();
+  loop3D();
 })();
 </script>
 </body>

@@ -1,0 +1,8 @@
+name = "parami-games-auth"
+main = "worker.js"
+compatibility_date = "2024-09-23"
+
+[[kv_namespaces]]
+binding = "AUTH_KV"
+# KV namespace id — created 2026-12-03 on the Hiddify account.
+id = "df2044a0776c4ba9a864db65384272f9"

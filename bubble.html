@@ -14,6 +14,7 @@
   #wrap { position: relative; width: 100%; max-width: 420px; }
   canvas { width: 100%; display: block; touch-action: none; background: #082f49; border-radius: 8px; }
   .hint { font-size: 13px; color: #bae6fd; margin: 8px 0; }
+  #nogl { display: none; font-size: 13px; color: #fca5a5; margin: 6px 14px; }
   .overlay { position: absolute; left: 0; right: 0; top: 34%; background: rgba(0,0,0,.8);
     padding: 20px; border-radius: 12px; margin: 0 20px; display: none; }
   .overlay h2 { font-size: 22px; margin-bottom: 6px; }
@@ -34,12 +35,14 @@
     <button id="again">ထပ်ဆော့မည်</button>
   </div>
 </div>
+<p id="nogl">3D မပြနိုင်ပါ — ဂိမ်းကတော့ ဆော့လို့ရပါတယ်</p>
 <p class="hint">လက်နဲ့ ချိန်ပြီး လွှတ်ပါ — ၃ လုံးတူရင် ပျောက်မယ်</p>
 <a class="back" href="index.html">ဂိမ်းစာရင်းသို့ ပြန်သွားမည်</a>
+<script src="lib/three.min.js"></script>
+<script src="lib/g3.js"></script>
 <script>
 (function () {
   var cv = document.getElementById('cv');
-  var ctx = cv.getContext('2d');
   var scoreEl = document.getElementById('score');
   var bestEl = document.getElementById('best');
   var over = document.getElementById('over');
@@ -47,31 +50,24 @@
   var W = 360, H = 600, R = 16, COLS = 8, DX = 40, DY = 34, TOP = 26;
   var COLORS = ['#ef4444', '#22c55e', '#3b82f6', '#facc15'];
   var DANGER = 500;
+  var SPEED = 660; // px per second (was 11 px per 60fps frame)
   var best = 0;
   try { best = parseInt(localStorage.getItem('parami-bubble-best') || '0', 10) || 0; } catch (e) {}
   bestEl.textContent = best;
 
-  var grid, cur, next, aim, flying, shots, score, running, raf, pops;
+  var grid, cur, next, aim, flying, shots, score, running, pops;
+  var state = { running: false, score: 0, gameOver: false, aim: -Math.PI / 2, shots: 0 };
 
   function cellX(r, c) { return 20 + c * DX + (r % 2 ? DX / 2 : 0); }
   function cellY(r) { return TOP + r * DY; }
   function rndColor() { return Math.floor(Math.random() * COLORS.length); }
 
-  function reset() {
-    grid = [];
-    for (var r = 0; r < 6; r++) {
-      grid[r] = [];
-      for (var c = 0; c < COLS; c++) {
-        if (r % 2 && c === COLS - 1) { grid[r][c] = -1; continue; }
-        grid[r][c] = rndColor();
-      }
-    }
-    cur = rndColor(); next = rndColor();
-    aim = -Math.PI / 2; flying = null; shots = 0; score = 0; pops = [];
-    running = true;
-    scoreEl.textContent = '0';
-    over.style.display = 'none';
-    loop();
+  function syncState() {
+    state.running = running;
+    state.score = score;
+    state.gameOver = !running;
+    state.aim = aim;
+    state.shots = shots;
   }
 
   function neighbors(r, c) {
@@ -141,16 +137,26 @@
     for (var c = 0; c < COLS; c++) row.push(rndColor());
     grid.unshift(row);
     if (grid.length && grid[grid.length - 1].every(function (v) { return v < 0; })) grid.pop();
+    syncGridMeshes();
     for (var r = 0; r < grid.length; r++) {
       if (cellY(r) + R > DANGER) { gameOver(); return; }
     }
   }
 
-  function shoot() {
-    if (flying || !running) return;
-    flying = { x: W / 2, y: H - 46, vx: Math.cos(aim) * 11, vy: Math.sin(aim) * 11, color: cur };
+  function shootBubble() {
+    if (flying || !running) return false;
+    flying = { x: W / 2, y: H - 46, vx: Math.cos(aim) * SPEED, vy: Math.sin(aim) * SPEED, color: cur };
     cur = next; next = rndColor();
     shots++;
+    syncState();
+    syncShooter();
+    return true;
+  }
+
+  function setAim(a) {
+    aim = Math.max(-Math.PI + 0.15, Math.min(-0.15, a));
+    syncState();
+    syncAimGuide();
   }
 
   function landBubble(b) {
@@ -169,21 +175,28 @@
       var dropped = dropFloating();
       score += dropped * 20;
       scoreEl.textContent = score;
+      syncState();
     }
+    syncGridMeshes();
     if (shots % 5 === 0) addRow();
+    if (!running) return;
     if (grid.length === 0 || grid.every(function (row) { return row.every(function (v) { return v < 0; }); })) {
       winGame(); return;
     }
   }
 
-  function winGame() {
-    running = false;
-    cancelAnimationFrame(raf);
+  function saveBest() {
     if (score > best) {
       best = score;
       try { localStorage.setItem('parami-bubble-best', String(best)); } catch (e) {}
       bestEl.textContent = best;
     }
+  }
+
+  function winGame() {
+    running = false;
+    syncState();
+    saveBest();
     over.querySelector('h2').textContent = 'နိုင်ပြီ!';
     overText.textContent = 'ပူဖောင်းတွေ အားလုံး ရှင်းသွားပြီ! အမှတ်: ' + score;
     over.style.display = 'block';
@@ -191,23 +204,19 @@
 
   function gameOver() {
     running = false;
-    cancelAnimationFrame(raf);
-    if (score > best) {
-      best = score;
-      try { localStorage.setItem('parami-bubble-best', String(best)); } catch (e) {}
-      bestEl.textContent = best;
-    }
+    syncState();
+    saveBest();
     over.querySelector('h2').textContent = 'ဂိမ်းပြီးပြီ!';
     overText.textContent = 'အမှတ်: ' + score + '  •  အကောင်းဆုံး: ' + best;
     over.style.display = 'block';
   }
 
-  function loop() {
+  // One physics step. dt is seconds; tests call update(1/60) per frame.
+  function update(dt) {
     if (!running) return;
-    raf = requestAnimationFrame(loop);
     if (flying) {
-      flying.x += flying.vx;
-      flying.y += flying.vy;
+      flying.x += flying.vx * dt;
+      flying.y += flying.vy * dt;
       if (flying.x < R) { flying.x = R; flying.vx = -flying.vx; }
       if (flying.x > W - R) { flying.x = W - R; flying.vx = -flying.vx; }
       var hit = flying.y - R <= TOP - R;
@@ -222,83 +231,269 @@
       }
       if (hit) {
         var b = flying; flying = null;
+        syncFlying();
         landBubble(b);
         if (!running) return;
       }
     }
     for (var p = pops.length - 1; p >= 0; p--) {
-      pops[p].t++;
-      pops[p].y += 3;
-      if (pops[p].t > 22) pops.splice(p, 1);
+      pops[p].t += dt;
+      pops[p].y += 180 * dt;
+      if (pops[p].t > 0.37) pops.splice(p, 1);
     }
-    draw();
+    syncPops();
+    syncFlying();
+    if (renderer && scene && camera) renderer.render(scene, camera);
   }
 
-  function drawBubble(x, y, r, color) {
-    ctx.fillStyle = color;
-    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,.45)';
-    ctx.beginPath(); ctx.arc(x - r * 0.35, y - r * 0.35, r * 0.32, 0, 6.283); ctx.fill();
+  // ---------------- 3D view ----------------
+  // Game px (360x600) map to world units at 30 px per unit, board vertical
+  // facing the camera: wx = (px - 180) / 30, wy = (300 - py) / 30.
+  var renderer = null, scene = null, camera = null;
+  var gridMesh = {}, popMeshes = [], flyMesh = null, curMesh = null, nextMesh = null;
+  var aimDots = [], barrel = null;
+  var geoBall = null, geoDot = null, hlGeo = null, hlMat = null, ballMats = [];
+  var rafId = 0, lastT = 0;
+
+  function wx(px) { return (px - 180) / 30; }
+  function wy(py) { return (300 - py) / 30; }
+
+  function init3D() {
+    if (!window.THREE || !window.G3) return;
+    renderer = G3.renderer(cv);
+    if (!renderer) {
+      var ng = document.getElementById('nogl');
+      if (ng) ng.style.display = 'block';
+      return;
+    }
+    scene = G3.sunsetScene(0x082f49);
+    camera = new THREE.PerspectiveCamera(45, 360 / 600, 0.1, 100);
+    camera.position.set(0, 0, 26);
+    camera.lookAt(0, 0, 0);
+    geoBall = new THREE.SphereGeometry(0.53, 18, 14);
+    geoDot = new THREE.SphereGeometry(0.09, 8, 6);
+    hlGeo = new THREE.SphereGeometry(0.15, 10, 8);
+    hlMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 });
+    for (var i = 0; i < COLORS.length; i++) {
+      ballMats.push(new THREE.MeshLambertMaterial({
+        color: parseInt(COLORS[i].slice(1), 16), transparent: true, opacity: 0.92
+      }));
+    }
+    // Back board: a dark rounded slab behind the bubbles.
+    var back = new THREE.Mesh(new THREE.BoxGeometry(12.4, 19.4, 0.4),
+      new THREE.MeshLambertMaterial({ color: 0x0a3a5c }));
+    back.position.set(0, 0.4, -0.6);
+    scene.add(back);
+    // Danger line across the board.
+    var danger = new THREE.Mesh(new THREE.BoxGeometry(12, 0.12, 0.1),
+      new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+    danger.position.set(0, wy(DANGER), 0.1);
+    scene.add(danger);
+    // Shooter base + barrel.
+    var base = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 0.5, 16),
+      new THREE.MeshLambertMaterial({ color: 0x155e75 }));
+    base.rotation.x = Math.PI / 2;
+    base.position.set(0, wy(H - 46), 0);
+    scene.add(base);
+    barrel = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.5, 0.35),
+      new THREE.MeshLambertMaterial({ color: 0x38bdf8 }));
+    barrel.position.set(0, wy(H - 46), 0);
+    scene.add(barrel);
+    for (var d = 0; d < 8; d++) {
+      var dot = new THREE.Mesh(geoDot, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 }));
+      scene.add(dot);
+      aimDots.push(dot);
+    }
+    flyMesh = new THREE.Mesh(geoBall, ballMats[0]);
+    flyMesh.visible = false;
+    scene.add(flyMesh);
+    curMesh = new THREE.Mesh(geoBall, ballMats[0]);
+    scene.add(curMesh);
+    nextMesh = new THREE.Mesh(new THREE.SphereGeometry(0.33, 14, 10), ballMats[0]);
+    scene.add(nextMesh);
   }
 
-  function draw() {
-    ctx.fillStyle = '#082f49';
-    ctx.fillRect(0, 0, W, H);
-    // danger line
-    ctx.strokeStyle = 'rgba(239,68,68,.7)';
-    ctx.setLineDash([8, 6]);
-    ctx.beginPath(); ctx.moveTo(0, DANGER); ctx.lineTo(W, DANGER); ctx.stroke();
-    ctx.setLineDash([]);
-    // grid bubbles
+  function makeBubble(colorIdx, x, y) {
+    var m = new THREE.Mesh(geoBall, ballMats[colorIdx]);
+    var hl = new THREE.Mesh(hlGeo, hlMat);
+    hl.position.set(-0.18, 0.18, 0.3);
+    m.add(hl);
+    m.position.set(wx(x), wy(y), 0);
+    return m;
+  }
+
+  function syncGridMeshes() {
+    if (!scene) return;
+    var seen = {};
     for (var r = 0; r < grid.length; r++) {
       for (var c = 0; c < COLS; c++) {
-        if (grid[r][c] >= 0) drawBubble(cellX(r, c), cellY(r), R, COLORS[grid[r][c]]);
+        if (grid[r][c] < 0) continue;
+        var key = r + ',' + c;
+        seen[key] = true;
+        var m = gridMesh[key];
+        if (!m) {
+          m = makeBubble(grid[r][c], cellX(r, c), cellY(r));
+          gridMesh[key] = m;
+          scene.add(m);
+        }
+        m.position.set(wx(cellX(r, c)), wy(cellY(r)), 0);
       }
     }
-    // pops
-    for (var p = 0; p < pops.length; p++) {
-      ctx.globalAlpha = 1 - pops[p].t / 22;
-      drawBubble(pops[p].x, pops[p].y, R * (1 - pops[p].t / 40), COLORS[pops[p].color]);
+    for (var k in gridMesh) {
+      if (!seen[k]) { scene.remove(gridMesh[k]); delete gridMesh[k]; }
     }
-    ctx.globalAlpha = 1;
-    // shooter
-    var sx = W / 2, sy = H - 46;
-    ctx.strokeStyle = 'rgba(255,255,255,.5)';
-    ctx.setLineDash([6, 6]);
-    ctx.beginPath(); ctx.moveTo(sx, sy);
-    ctx.lineTo(sx + Math.cos(aim) * 90, sy + Math.sin(aim) * 90); ctx.stroke();
-    ctx.setLineDash([]);
-    drawBubble(sx, sy, R + 2, COLORS[cur]);
-    drawBubble(sx + 44, sy + 12, 10, COLORS[next]);
-    // flying
-    if (flying) drawBubble(flying.x, flying.y, R, COLORS[flying.color]);
+    syncShooter();
   }
 
+  function syncShooter() {
+    if (!scene) return;
+    curMesh.material = ballMats[cur];
+    curMesh.position.set(0, wy(H - 46), 0.3);
+    nextMesh.material = ballMats[next];
+    nextMesh.position.set(wx(W / 2 + 44), wy(H - 46 + 12), 0.3);
+    syncAimGuide();
+  }
+
+  function syncAimGuide() {
+    if (!scene) return;
+    barrel.rotation.z = aim + Math.PI / 2;
+    for (var i = 0; i < aimDots.length; i++) {
+      var d = 1.2 + i * 0.7;
+      var px = W / 2 + Math.cos(aim) * d * 30;
+      var py = (H - 46) + Math.sin(aim) * d * 30;
+      aimDots[i].position.set(wx(px), wy(py), 0.2);
+      aimDots[i].visible = !flying && running;
+    }
+    barrel.visible = !flying && running;
+  }
+
+  function syncFlying() {
+    if (!scene) return;
+    if (flying) {
+      flyMesh.visible = true;
+      flyMesh.material = ballMats[flying.color];
+      flyMesh.position.set(wx(flying.x), wy(flying.y), 0.3);
+    } else {
+      flyMesh.visible = false;
+    }
+  }
+
+  function syncPops() {
+    if (!scene) return;
+    while (popMeshes.length < pops.length) {
+      var m = new THREE.Mesh(geoBall, ballMats[0]);
+      scene.add(m);
+      popMeshes.push(m);
+    }
+    for (var i = 0; i < popMeshes.length; i++) {
+      var pm = popMeshes[i];
+      if (i < pops.length) {
+        var p = pops[i];
+        pm.visible = true;
+        pm.material = ballMats[p.color];
+        pm.position.set(wx(p.x), wy(p.y), 0.3);
+        var s = Math.max(0.01, 1 - p.t / 0.37);
+        pm.scale.set(s, s, s);
+      } else {
+        pm.visible = false;
+      }
+    }
+  }
+
+  function frame(now) {
+    if (!running) { rafId = 0; return; }
+    var dt = Math.min(0.05, (now - lastT) / 1000 || 0.016);
+    lastT = now;
+    update(dt);
+    if (running) rafId = requestAnimationFrame(frame);
+    else rafId = 0;
+  }
+
+  function ensureLoop() {
+    if (!renderer || rafId || !running) return;
+    lastT = performance.now();
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function reset() {
+    grid = [];
+    for (var r = 0; r < 6; r++) {
+      grid[r] = [];
+      for (var c = 0; c < COLS; c++) {
+        if (r % 2 && c === COLS - 1) { grid[r][c] = -1; continue; }
+        grid[r][c] = rndColor();
+      }
+    }
+    cur = rndColor(); next = rndColor();
+    aim = -Math.PI / 2; flying = null; shots = 0; score = 0; pops = [];
+    running = true;
+    scoreEl.textContent = '0';
+    over.style.display = 'none';
+    if (scene) {
+      for (var k in gridMesh) { scene.remove(gridMesh[k]); delete gridMesh[k]; }
+    }
+    syncGridMeshes();
+    syncFlying();
+    syncState();
+    ensureLoop();
+    if (renderer && scene && camera) renderer.render(scene, camera);
+  }
+
+  // ---------------- input ----------------
   function toGame(clientX, clientY) {
     var r = cv.getBoundingClientRect();
     return { x: (clientX - r.left) * (W / r.width), y: (clientY - r.top) * (H / r.height) };
   }
+
+  function aimFromPoint(p) {
+    setAim(Math.atan2(p.y - (H - 46), p.x - W / 2));
+  }
+
   var aiming = false;
   cv.addEventListener('touchstart', function (e) {
     e.preventDefault();
-    var p = toGame(e.touches[0].clientX, e.touches[0].clientY);
-    aim = Math.max(-Math.PI + 0.15, Math.min(-0.15, Math.atan2(p.y - (H - 46), p.x - W / 2)));
+    aimFromPoint(toGame(e.touches[0].clientX, e.touches[0].clientY));
     aiming = true;
   }, { passive: false });
   cv.addEventListener('touchmove', function (e) {
     e.preventDefault();
     if (!aiming) return;
-    var p = toGame(e.touches[0].clientX, e.touches[0].clientY);
-    aim = Math.max(-Math.PI + 0.15, Math.min(-0.15, Math.atan2(p.y - (H - 46), p.x - W / 2)));
+    aimFromPoint(toGame(e.touches[0].clientX, e.touches[0].clientY));
   }, { passive: false });
-  cv.addEventListener('touchend', function (e) { e.preventDefault(); if (aiming) { aiming = false; shoot(); } }, { passive: false });
-  cv.addEventListener('mousedown', function (e) {
-    var p = toGame(e.clientX, e.clientY);
-    aim = Math.max(-Math.PI + 0.15, Math.min(-0.15, Math.atan2(p.y - (H - 46), p.x - W / 2)));
+  cv.addEventListener('touchend', function (e) {
+    e.preventDefault();
+    if (aiming) { aiming = false; shootBubble(); }
+  }, { passive: false });
+  cv.addEventListener('pointerdown', function (e) {
+    if (e.pointerType === 'touch') return;
+    aimFromPoint(toGame(e.clientX, e.clientY));
   });
-  cv.addEventListener('mouseup', function () { shoot(); });
+  cv.addEventListener('pointerup', function (e) {
+    if (e.pointerType === 'touch') return;
+    shootBubble();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowLeft') setAim(aim - 0.12);
+    if (e.key === 'ArrowRight') setAim(aim + 0.12);
+    if (e.key === ' ') shootBubble();
+  });
   document.getElementById('again').addEventListener('click', reset);
+
+  init3D();
   reset();
+
+  window.__game = {
+    state: state,
+    start: reset,
+    update: update,
+    shootBubble: shootBubble,
+    shoot: shootBubble,
+    setAim: setAim,
+    addRow: addRow,
+    landBubble: landBubble,
+    getGrid: function () { return grid.map(function (row) { return row.slice(); }); },
+    getCurrent: function () { return cur; }
+  };
 })();
 </script>
 </body>

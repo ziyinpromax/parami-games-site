@@ -23,6 +23,7 @@
     border-radius: 10px; padding: 12px 16px; cursor: pointer; min-width: 64px; }
   .btns button:active { background: #475569; }
   .hint { font-size: 13px; color: #94a3b8; margin: 8px 14px; }
+  #nogl { display: none; font-size: 13px; color: #fbbf24; margin: 6px 14px; }
   .overlay { position: absolute; left: 0; right: 0; top: 34%; background: rgba(0,0,0,.85);
     padding: 20px; border-radius: 12px; margin: 0 12px; display: none; }
   .overlay h2 { font-size: 22px; margin-bottom: 6px; }
@@ -51,6 +52,7 @@
     <b id="lines">0</b>
   </div>
 </div>
+<p id="nogl">3D မရပါ — ဂိမ်းစက်ဝိုင်းကတော့ ဆက်ဆော့လို့ရပါတယ်</p>
 <div class="btns">
   <button id="bLeft">ဘယ်</button>
   <button id="bRight">ညာ</button>
@@ -60,11 +62,12 @@
 </div>
 <p class="hint">ဆွဲပြီးလည်း ရွှေ့နိုင်တယ် — အပေါ် ဆွဲရင် လှည့်မယ်</p>
 <a class="back" href="index.html">ဂိမ်းစာရင်းသို့ ပြန်သွားမည်</a>
+<script src="lib/three.min.js"></script>
+<script src="lib/g3.js"></script>
 <script>
 (function () {
   var COLS = 10, ROWS = 20, S = 24;
   var cv = document.getElementById('cv');
-  var ctx = cv.getContext('2d');
   var ncv = document.getElementById('nextCv');
   var nctx = ncv.getContext('2d');
   var scoreEl = document.getElementById('score');
@@ -83,12 +86,136 @@
     L: { cells: [[0, 2], [1, 0], [1, 1], [1, 2]], color: '#fb923c' }
   };
   var KEYS = Object.keys(PIECES);
+  var BEST_KEY = 'parami-tetris-best';
   var best = 0;
-  try { best = parseInt(localStorage.getItem('parami-tetris-best') || '0', 10) || 0; } catch (e) {}
+  try { best = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0; } catch (e) {}
   bestEl.textContent = best;
 
   var grid, cur, next, score, lines, level, dropIn, running, raf, last;
+  var state = { running: false, score: 0, gameOver: false };
 
+  // ---------- 3D view (guarded: logic runs even without WebGL) ----------
+  var renderer = null, scene = null, camera = null, has3D = false;
+  var cubeGeo = null, matCache = {}, ghostMat = null;
+  var gridMeshes = [], pieceMeshes = [], ghostMeshes = [], flashMeshes = [], flashT = 0;
+  function hexNum(hexStr) { return parseInt(hexStr.slice(1), 16); }
+  function matFor(color) {
+    if (!matCache[color]) {
+      matCache[color] = new THREE.MeshLambertMaterial({ color: hexNum(color) });
+    }
+    return matCache[color];
+  }
+  try {
+    if (window.THREE && window.G3) {
+      renderer = G3.renderer(cv);
+      if (renderer) {
+        scene = G3.sunsetScene(0x2a1a4a);
+        camera = new THREE.PerspectiveCamera(55, (cv.clientWidth || 240) / (cv.clientHeight || 480), 0.1, 100);
+        camera.position.set(0, 0.5, 23);
+        camera.lookAt(0, 0, 0);
+        cubeGeo = new THREE.BoxGeometry(0.94, 0.94, 0.94);
+        ghostMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.16 });
+        // transparent well: back wall, side walls, floor, rails
+        var back = new THREE.Mesh(new THREE.BoxGeometry(10.8, 20.8, 0.3),
+          new THREE.MeshLambertMaterial({ color: 0x1e293b }));
+        back.position.set(0, 0, -0.7);
+        scene.add(back);
+        var wallMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.18 });
+        [-5.5, 5.5].forEach(function (x) {
+          var w = new THREE.Mesh(new THREE.BoxGeometry(0.25, 20.8, 1.4), wallMat);
+          w.position.set(x, 0, 0);
+          scene.add(w);
+        });
+        var floor = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.25, 1.4),
+          new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.3 }));
+        floor.position.set(0, -10.5, 0);
+        scene.add(floor);
+        var railMat = new THREE.MeshLambertMaterial({ color: 0x64748b });
+        [-5.62, 5.62].forEach(function (x) {
+          var rail = new THREE.Mesh(new THREE.BoxGeometry(0.3, 20.8, 1.5), railMat);
+          rail.position.set(x, 0, 0);
+          scene.add(rail);
+        });
+        for (var pi = 0; pi < 4; pi++) {
+          var pm = new THREE.Mesh(cubeGeo, matFor('#ffffff'));
+          scene.add(pm);
+          pieceMeshes.push(pm);
+          var gm = new THREE.Mesh(cubeGeo, ghostMat);
+          scene.add(gm);
+          ghostMeshes.push(gm);
+        }
+        has3D = true;
+      }
+    }
+  } catch (e) { renderer = null; scene = null; camera = null; has3D = false; }
+  if (!has3D) { document.getElementById('nogl').style.display = 'block'; }
+
+  function cellX(c) { return c - (COLS - 1) / 2; }
+  function cellY(r) { return (ROWS - 1) / 2 - r; }
+
+  function rebuildGrid() {
+    if (!has3D) return;
+    for (var i = 0; i < gridMeshes.length; i++) scene.remove(gridMeshes[i]);
+    gridMeshes = [];
+    for (var r = 0; r < ROWS; r++) {
+      for (var c = 0; c < COLS; c++) {
+        if (grid[r][c]) {
+          var m = new THREE.Mesh(cubeGeo, matFor(grid[r][c]));
+          m.position.set(cellX(c), cellY(r), 0);
+          scene.add(m);
+          gridMeshes.push(m);
+        }
+      }
+    }
+  }
+
+  function syncPiece() {
+    if (!has3D || !cur) return;
+    for (var i = 0; i < 4; i++) {
+      var p = cur.cells[i];
+      pieceMeshes[i].material = matFor(cur.color);
+      pieceMeshes[i].position.set(cellX(cur.c + p[1]), cellY(cur.r + p[0]), 0);
+      pieceMeshes[i].visible = (cur.r + p[0] >= 0);
+    }
+    var gr = cur.r;
+    while (!collides(cur.cells, gr + 1, cur.c)) gr++;
+    for (var j = 0; j < 4; j++) {
+      var q = cur.cells[j];
+      ghostMeshes[j].position.set(cellX(cur.c + q[1]), cellY(gr + q[0]), 0);
+      ghostMeshes[j].visible = (gr !== cur.r && gr + q[0] >= 0);
+    }
+  }
+
+  function makeFlash(rows) {
+    if (!has3D) return;
+    for (var i = 0; i < rows.length; i++) {
+      for (var c = 0; c < COLS; c++) {
+        var m = new THREE.Mesh(cubeGeo,
+          new THREE.MeshBasicMaterial({ color: 0xffffff }));
+        m.position.set(cellX(c), cellY(rows[i]), 0.1);
+        scene.add(m);
+        flashMeshes.push(m);
+      }
+    }
+    flashT = 12;
+  }
+
+  function updateFlash() {
+    if (flashT <= 0) return;
+    flashT--;
+    var s = Math.max(0.05, flashT / 12);
+    for (var i = 0; i < flashMeshes.length; i++) flashMeshes[i].scale.set(s, s, s);
+    if (flashT === 0) {
+      for (var j = 0; j < flashMeshes.length; j++) scene.remove(flashMeshes[j]);
+      flashMeshes = [];
+    }
+  }
+
+  function render3D() {
+    if (has3D && renderer) renderer.render(scene, camera);
+  }
+
+  // ---------- game logic (plain JS Math only) ----------
   function newPiece() {
     var k = KEYS[Math.floor(Math.random() * KEYS.length)];
     var p = PIECES[k];
@@ -99,10 +226,17 @@
     grid = [];
     for (var r = 0; r < ROWS; r++) { grid[r] = []; for (var c = 0; c < COLS; c++) grid[r][c] = null; }
     score = 0; lines = 0; level = 1; running = true; last = 0;
+    state.running = true; state.score = 0; state.gameOver = false;
     cur = newPiece(); next = newPiece();
     scoreEl.textContent = '0'; linesEl.textContent = '0'; levelEl.textContent = '1';
     over.style.display = 'none';
     dropIn = interval();
+    flashT = 0;
+    for (var i = 0; i < flashMeshes.length; i++) { if (has3D) scene.remove(flashMeshes[i]); }
+    flashMeshes = [];
+    rebuildGrid();
+    drawNext();
+    syncPiece();
     raf = requestAnimationFrame(loop);
   }
 
@@ -130,9 +264,10 @@
       var r = cur.r + p[0], c = cur.c + p[1];
       if (r >= 0) grid[r][c] = cur.color;
     });
-    var cleared = 0;
+    var cleared = 0, clearedRows = [];
     for (var r = ROWS - 1; r >= 0; r--) {
       if (grid[r].every(function (v) { return v; })) {
+        clearedRows.push(r);
         grid.splice(r, 1);
         grid.unshift(new Array(COLS).fill(null));
         cleared++;
@@ -140,25 +275,31 @@
       }
     }
     if (cleared > 0) {
+      makeFlash(clearedRows);
       score += [0, 100, 300, 500, 800][cleared] * level;
       lines += cleared;
       level = Math.floor(lines / 10) + 1;
       scoreEl.textContent = score;
       linesEl.textContent = lines;
       levelEl.textContent = level;
+      state.score = score;
     }
+    rebuildGrid();
     cur = next;
     next = newPiece();
+    drawNext();
     if (collides(cur.cells, cur.r, cur.c)) { gameOver(); return; }
     dropIn = interval();
+    syncPiece();
   }
 
   function gameOver() {
     running = false;
     cancelAnimationFrame(raf);
+    state.running = false; state.gameOver = true;
     if (score > best) {
       best = score;
-      try { localStorage.setItem('parami-tetris-best', String(best)); } catch (e) {}
+      try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) {}
       bestEl.textContent = best;
     }
     overText.textContent = 'အမှတ်: ' + score + '  •  တန်း: ' + lines + '  •  အကောင်းဆုံး: ' + best;
@@ -170,52 +311,33 @@
     else lock();
   }
 
+  // one gravity step for dt milliseconds — also exposed as window.__game.update
+  function update(dtMs) {
+    if (!running) return;
+    if (dtMs == null) dtMs = 16;
+    dropIn -= dtMs;
+    if (dropIn <= 0) {
+      step();
+      if (!running) return;
+      dropIn = interval();
+    }
+    updateFlash();
+  }
+
   function loop(ts) {
     if (!running) return;
     raf = requestAnimationFrame(loop);
-    if (!last) last = ts;
-    var dt = ts - last;
-    last = ts;
-    dropIn -= dt;
-    if (dropIn <= 0) { step(); dropIn = interval(); if (!running) return; }
-    draw();
+    if (!last) last = ts || 0;
+    var dt = (ts || 0) - last;
+    last = ts || 0;
+    if (dt < 0) dt = 0;
+    if (dt > 100) dt = 100;
+    update(dt);
+    syncPiece();
+    render3D();
   }
 
-  function drawBlock(x, y, s, color) {
-    ctx.fillStyle = color;
-    ctx.fillRect(x, y, s, s);
-    ctx.fillStyle = 'rgba(255,255,255,.3)';
-    ctx.fillRect(x, y, s, 4);
-    ctx.fillRect(x, y, 4, s);
-    ctx.fillStyle = 'rgba(0,0,0,.25)';
-    ctx.fillRect(x, y + s - 4, s, 4);
-    ctx.fillRect(x + s - 4, y, 4, s);
-  }
-
-  function draw() {
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(0, 0, COLS * S, ROWS * S);
-    ctx.strokeStyle = 'rgba(255,255,255,.06)';
-    for (var gx = 0; gx <= COLS; gx++) { ctx.beginPath(); ctx.moveTo(gx * S, 0); ctx.lineTo(gx * S, ROWS * S); ctx.stroke(); }
-    for (var r = 0; r < ROWS; r++) {
-      for (var c = 0; c < COLS; c++) {
-        if (grid[r][c]) drawBlock(c * S, r * S, S, grid[r][c]);
-      }
-    }
-    cur.cells.forEach(function (p) {
-      var r = cur.r + p[0], c = cur.c + p[1];
-      if (r >= 0) drawBlock(c * S, r * S, S, cur.color);
-    });
-    // ghost
-    var gr = cur.r;
-    while (!collides(cur.cells, gr + 1, cur.c)) gr++;
-    if (gr !== cur.r) {
-      ctx.strokeStyle = 'rgba(255,255,255,.35)';
-      cur.cells.forEach(function (p) {
-        ctx.strokeRect((cur.c + p[1]) * S + 1, (gr + p[0]) * S + 1, S - 2, S - 2);
-      });
-    }
-    // next preview
+  function drawNext() {
     nctx.fillStyle = '#1e293b';
     nctx.fillRect(0, 0, 96, 96);
     var minR = Math.min.apply(null, next.cells.map(function (p) { return p[0]; }));
@@ -229,21 +351,28 @@
     });
   }
 
-  function moveLeft() { if (!running) return; if (!collides(cur.cells, cur.r, cur.c - 1)) { cur.c--; draw(); } }
-  function moveRight() { if (!running) return; if (!collides(cur.cells, cur.r, cur.c + 1)) { cur.c++; draw(); } }
-  function moveDown() { if (!running) return; step(); draw(); }
+  function moveLeft() { if (!running) return; if (!collides(cur.cells, cur.r, cur.c - 1)) { cur.c--; syncPiece(); } }
+  function moveRight() { if (!running) return; if (!collides(cur.cells, cur.r, cur.c + 1)) { cur.c++; syncPiece(); } }
+  function moveDown() { if (!running) return; step(); syncPiece(); }
   function rotate() {
     if (!running) return;
     var rot = rotateCells(cur.cells);
-    if (!collides(rot, cur.r, cur.c)) { cur.cells = rot; draw(); }
-    else if (!collides(rot, cur.r, cur.c - 1)) { cur.cells = rot; cur.c--; draw(); }
-    else if (!collides(rot, cur.r, cur.c + 1)) { cur.cells = rot; cur.c++; draw(); }
+    if (!collides(rot, cur.r, cur.c)) { cur.cells = rot; syncPiece(); }
+    else if (!collides(rot, cur.r, cur.c - 1)) { cur.cells = rot; cur.c--; syncPiece(); }
+    else if (!collides(rot, cur.r, cur.c + 1)) { cur.cells = rot; cur.c++; syncPiece(); }
   }
   function hardDrop() {
     if (!running) return;
     while (!collides(cur.cells, cur.r + 1, cur.c)) cur.r++;
     lock();
-    draw();
+    syncPiece();
+  }
+  function movePiece(dir) {
+    if (dir === 'left') moveLeft();
+    else if (dir === 'right') moveRight();
+    else if (dir === 'down') moveDown();
+    else if (dir === 'drop') hardDrop();
+    else if (dir === 'rotate') rotate();
   }
 
   document.getElementById('bLeft').addEventListener('click', moveLeft);
@@ -251,23 +380,27 @@
   document.getElementById('bRot').addEventListener('click', rotate);
   document.getElementById('bDown').addEventListener('click', moveDown);
   document.getElementById('bDrop').addEventListener('click', hardDrop);
-  document.addEventListener('keydown', function (e) {
-    if (e.key === 'ArrowLeft') moveLeft();
-    if (e.key === 'ArrowRight') moveRight();
-    if (e.key === 'ArrowDown') moveDown();
-    if (e.key === 'ArrowUp' || e.key === ' ') rotate();
-  });
-  var tsX = 0, tsY = 0;
-  cv.addEventListener('touchstart', function (e) { e.preventDefault(); tsX = e.touches[0].clientX; tsY = e.touches[0].clientY; }, { passive: false });
-  cv.addEventListener('touchend', function (e) {
-    e.preventDefault();
-    var dx = e.changedTouches[0].clientX - tsX, dy = e.changedTouches[0].clientY - tsY;
-    if (Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy)) { if (dx > 0) moveRight(); else moveLeft(); }
-    else if (dy > 30) moveDown();
-    else if (dy < -30) rotate();
-    else rotate();
-  }, { passive: false });
+  if (window.G3) {
+    G3.swipe(cv, function (d) {
+      if (d === 'left') moveLeft();
+      else if (d === 'right') moveRight();
+      else if (d === 'down') moveDown();
+      else rotate();
+    });
+  }
   document.getElementById('again').addEventListener('click', reset);
+
+  window.__game = {
+    state: state,
+    start: reset,
+    update: update,
+    movePiece: movePiece,
+    moveLeft: moveLeft,
+    moveRight: moveRight,
+    moveDown: moveDown,
+    rotate: rotate,
+    hardDrop: hardDrop
+  };
   reset();
 })();
 </script>

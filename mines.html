@@ -9,24 +9,17 @@
   body { font-family: sans-serif; background: #292524; color: #fff; text-align: center;
     min-height: 100vh; display: flex; flex-direction: column; align-items: center; }
   h1 { font-size: 20px; margin: 10px 0 2px; }
-  .bar { display: flex; gap: 16px; font-size: 15px; margin: 6px 0 10px; align-items: center; }
+  .bar { display: flex; gap: 14px; font-size: 15px; margin: 6px 0 10px; align-items: center;
+    flex-wrap: wrap; justify-content: center; }
   .bar b { color: #facc15; }
   #modeBtn { font-size: 14px; background: #44403c; color: #fff; border: 1px solid #78716c;
     border-radius: 8px; padding: 6px 12px; cursor: pointer; }
-  #board { display: grid; grid-template-columns: repeat(9, 38px); gap: 2px;
-    background: #44403c; padding: 5px; border-radius: 10px; touch-action: none; }
-  .cell { width: 38px; height: 38px; background: #a8a29e; border-radius: 4px;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 18px; font-weight: bold; cursor: pointer; user-select: none; color: #1c1917; }
-  .cell.open { background: #e7e5e4; cursor: default; }
-  .cell.flag { background: #f59e0b; }
-  .cell.mine { background: #dc2626; }
-  .n1 { color: #2563eb; } .n2 { color: #16a34a; } .n3 { color: #dc2626; }
-  .n4 { color: #7c3aed; } .n5 { color: #b45309; } .n6 { color: #0891b2; }
-  .n7 { color: #be185d; } .n8 { color: #57534e; }
+  #wrap { position: relative; width: 100%; max-width: 420px; }
+  canvas { width: 100%; display: block; touch-action: none; background: #292524; border-radius: 8px; }
+  #nogl { display: none; font-size: 13px; color: #fca5a5; margin: 6px 14px; }
   .hint { font-size: 13px; color: #d6d3d1; margin: 10px 14px; line-height: 1.5; }
-  .overlay { position: fixed; left: 0; right: 0; top: 34%; background: rgba(0,0,0,.88);
-    padding: 20px; border-radius: 12px; margin: 0 24px; display: none; z-index: 5; }
+  .overlay { position: absolute; left: 0; right: 0; top: 34%; background: rgba(0,0,0,.88);
+    padding: 20px; border-radius: 12px; margin: 0 20px; display: none; z-index: 5; }
   .overlay h2 { font-size: 22px; margin-bottom: 6px; }
   .overlay p { font-size: 15px; margin-bottom: 14px; color: #e2e8f0; }
   button.big { font-size: 17px; font-weight: bold; background: #b45309; color: #fff; border: 0;
@@ -36,41 +29,195 @@
 </head>
 <body>
 <h1>မိုင်းရှာ</h1>
-<div class="bar"><span>မိုင်း: <b id="minesLeft">10</b></span><span>အချိန်: <b id="time">0</b> စက္ကန့်</span>
+<div class="bar"><span>မိုင်း: <b id="minesLeft">10</b></span><span>ဖွင့်ပြီး: <b id="opened">0</b></span><span>အကောင်းဆုံး: <b id="best">0</b></span><span>အချိန်: <b id="time">0</b> စက္ကန့်</span>
 <button id="modeBtn">မုဒ်: ဖွင့်မည်</button></div>
-<div id="board"></div>
-<p class="hint">ကွက်ကို နှိပ်ပြီး ဖွင့်ပါ — ဂဏန်းက အနီးအနား မိုင်းအရေအတွက်။ မိုင်းထင်ရင် အလံမုဒ်ပြောင်းပြီး အမှတ်အသားလုပ်ပါ။</p>
-<div class="overlay" id="over">
-  <h2 id="overTitle">ဂိမ်းပြီးပြီ!</h2>
-  <p id="overText"></p>
-  <button class="big" id="again">ထပ်ဆော့မည်</button>
+<div id="wrap">
+  <canvas id="cv" width="360" height="520"></canvas>
+  <div class="overlay" id="over">
+    <h2 id="overTitle">ဂိမ်းပြီးပြီ!</h2>
+    <p id="overText"></p>
+    <button class="big" id="again">ထပ်ဆော့မည်</button>
+  </div>
 </div>
+<p id="nogl">ဒီဖုန်းမှာ 3D မရပါ — ဂိမ်းကိုတော့ ဆက်ဆော့နိုင်ပါတယ်</p>
+<p class="hint">ကွက်ကို နှိပ်ပြီး ဖွင့်ပါ — ဂဏန်းက အနီးအနား မိုင်းအရေအတွက်။ မိုင်းထင်ရင် အလံမုဒ်ပြောင်းပြီး အမှတ်အသားလုပ်ပါ။ ကြာကြာဖိထားရင်လည်း အလံစိုက်လို့ရတယ်။</p>
 <a class="back" href="index.html">ဂိမ်းစာရင်းသို့ ပြန်သွားမည်</a>
+<script src="lib/three.min.js"></script>
+<script src="lib/g3.js"></script>
 <script>
 (function () {
   var N = 9, MINES = 10;
-  var boardEl = document.getElementById('board');
+  var cv = document.getElementById('cv');
   var minesEl = document.getElementById('minesLeft');
+  var openedEl = document.getElementById('opened');
+  var bestEl = document.getElementById('best');
   var timeEl = document.getElementById('time');
   var modeBtn = document.getElementById('modeBtn');
   var over = document.getElementById('over');
   var overTitle = document.getElementById('overTitle');
   var overText = document.getElementById('overText');
-  var grid, started, done, flags, opened, secs, timer, flagMode;
+  var W = 360, H = 520;
+  var BEST_KEY = 'parami-mines-best';
+  var NUM_COLORS = ['', '#2563eb', '#16a34a', '#dc2626', '#7c3aed', '#b45309', '#0891b2', '#be185d', '#57534e'];
 
+  var best = 0;
+  try { best = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0; } catch (e) {}
+  bestEl.textContent = best;
+
+  var state = { running: false, score: 0, gameOver: false, opened: 0, flags: 0, secs: 0, flagMode: false };
+  var grid, started, done, flags, opened, secs, flagMode, elapsedFrac;
+  var meshes, mineMeshes, flagMeshes;
+
+  // ---- 3D scene (guarded: logic works even without WebGL) ----
+  var renderer = null, scene = null, camera = null, raycaster = null;
+  var has3D = (typeof window.THREE !== 'undefined' && window.G3);
+  var closedMat = null, sideMat = null, numMats = [], mineMat = null, spikeMat = null;
+  if (has3D) {
+    try {
+      renderer = G3.renderer(cv);
+      if (!renderer) has3D = false;
+    } catch (e) { renderer = null; has3D = false; }
+  }
+  if (!has3D) {
+    document.getElementById('nogl').style.display = 'block';
+  } else {
+    try { buildScene(); } catch (e) { has3D = false; renderer = null; }
+  }
+
+  function numTexture(n) {
+    var c = document.createElement('canvas');
+    c.width = 128; c.height = 128;
+    var g = c.getContext('2d');
+    g.fillStyle = '#e7e5e4';
+    g.fillRect(0, 0, 128, 128);
+    if (n > 0) {
+      g.fillStyle = NUM_COLORS[n];
+      g.font = 'bold 76px sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(String(n), 64, 68);
+    }
+    return new THREE.CanvasTexture(c);
+  }
+
+  function buildScene() {
+    scene = G3.sunsetScene(0x292524);
+    camera = new THREE.PerspectiveCamera(50, W / H, 0.1, 100);
+    camera.position.set(0, 12.5, 9.5);
+    camera.lookAt(0, 0, 0.5);
+
+    // Board base slab.
+    var base = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.4, 10.2), G3.mat(0x44403c));
+    base.position.set(0, -0.2, 0);
+    scene.add(base);
+
+    closedMat = G3.mat(0xa8a29e);
+    sideMat = G3.mat(0x8a8580);
+    numMats = [];
+    for (var n = 0; n <= 8; n++) {
+      numMats.push(new THREE.MeshLambertMaterial({ map: numTexture(n) }));
+    }
+    mineMat = G3.mat(0x1c1917);
+    spikeMat = G3.mat(0x44403c);
+
+    meshes = [];
+    mineMeshes = [];
+    flagMeshes = [];
+    for (var r = 0; r < N; r++) {
+      meshes[r] = []; mineMeshes[r] = []; flagMeshes[r] = [];
+      for (var c = 0; c < N; c++) {
+        var geo = new THREE.BoxGeometry(0.92, 0.92, 0.92);
+        var mats = [sideMat, sideMat, closedMat, sideMat, sideMat, sideMat];
+        var m = new THREE.Mesh(geo, mats);
+        m.position.set(c - 4, 0.46, r - 4);
+        m.userData.r = r; m.userData.c = c;
+        scene.add(m);
+        meshes[r][c] = m;
+
+        // Spiked mine sphere, hidden until revealed.
+        var mine = new THREE.Group();
+        var core = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 8), mineMat);
+        mine.add(core);
+        var dirs = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
+          [0.6, 0.6, 0.6], [-0.6, 0.6, -0.6], [0.6, -0.6, -0.6], [-0.6, -0.6, 0.6]];
+        for (var s = 0; s < dirs.length; s++) {
+          var sp = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.3, 6), spikeMat);
+          var d = dirs[s];
+          var len = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+          sp.position.set(d[0] / len * 0.42, d[1] / len * 0.42, d[2] / len * 0.42);
+          sp.lookAt(d[0] / len * 2, d[1] / len * 2, d[2] / len * 2);
+          sp.rotateX(Math.PI / 2);
+          mine.add(sp);
+        }
+        mine.position.set(c - 4, 0.95, r - 4);
+        mine.visible = false;
+        scene.add(mine);
+        mineMeshes[r][c] = mine;
+
+        // Flag: pole + red pennant, hidden until flagged.
+        var flag = new THREE.Group();
+        var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.7, 6), G3.mat(0x78350f));
+        pole.position.y = 0.35;
+        flag.add(pole);
+        var cloth = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.26, 0.03), G3.mat(0xdc2626));
+        cloth.position.set(0.22, 0.55, 0);
+        flag.add(cloth);
+        flag.position.set(c - 4, 0.92, r - 4);
+        flag.visible = false;
+        scene.add(flag);
+        flagMeshes[r][c] = flag;
+      }
+    }
+    raycaster = new THREE.Raycaster();
+  }
+
+  function syncCell(r, c) {
+    if (!has3D) return;
+    var cell = grid[r][c];
+    var m = meshes[r][c];
+    if (cell.open) {
+      // Swap the top face (+y, index 2) to the number texture.
+      m.material[2] = cell.mine ? numMats[0] : numMats[cell.n];
+      if (cell.mine) {
+        m.material[2] = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
+        mineMeshes[r][c].visible = true;
+      }
+      m.material.needsUpdate = true;
+    } else {
+      m.material[2] = closedMat;
+      m.material.needsUpdate = true;
+    }
+    flagMeshes[r][c].visible = !!cell.flag;
+  }
+
+  function syncAll() {
+    if (!has3D) return;
+    for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) syncCell(r, c);
+  }
+
+  // ---- Logic (plain Math only) ----
   function reset() {
     grid = [];
     for (var r = 0; r < N; r++) {
       grid[r] = [];
-      for (var c = 0; c < N; c++) grid[r][c] = { mine: false, open: false, flag: false, n: 0 };
+      for (var c = 0; c < N; c++) grid[r][c] = { mine: false, open: false, flag: false, n: 0, anim: 1 };
     }
-    started = false; done = false; flags = 0; opened = 0; secs = 0; flagMode = false;
-    clearInterval(timer);
+    started = false; done = false; flags = 0; opened = 0; secs = 0; flagMode = false; elapsedFrac = 0;
+    state.running = true; state.score = 0; state.gameOver = false;
+    state.opened = 0; state.flags = 0; state.secs = 0; state.flagMode = false;
     minesEl.textContent = MINES;
+    openedEl.textContent = '0';
     timeEl.textContent = '0';
     modeBtn.textContent = 'မုဒ်: ဖွင့်မည်';
     over.style.display = 'none';
-    render();
+    if (has3D) {
+      for (var r2 = 0; r2 < N; r2++) for (var c2 = 0; c2 < N; c2++) {
+        meshes[r2][c2].position.y = 0.46;
+        meshes[r2][c2].rotation.x = 0;
+        mineMeshes[r2][c2].visible = false;
+      }
+      syncAll();
+    }
   }
 
   function placeMines(safeR, safeC) {
@@ -95,48 +242,35 @@
     }
   }
 
-  function render() {
-    boardEl.innerHTML = '';
-    for (var r = 0; r < N; r++) {
-      for (var c = 0; c < N; c++) {
-        var cell = grid[r][c];
-        var d = document.createElement('div');
-        d.dataset.r = r; d.dataset.c = c;
-        if (cell.open) {
-          d.className = 'cell open' + (cell.n > 0 ? ' n' + cell.n : '');
-          if (cell.mine) { d.className = 'cell mine'; d.textContent = 'မ'; }
-          else if (cell.n > 0) d.textContent = cell.n;
-        } else {
-          d.className = 'cell' + (cell.flag ? ' flag' : '');
-          if (cell.flag) d.textContent = 'အ';
-        }
-        boardEl.appendChild(d);
-      }
-    }
-  }
-
-  function reveal(r, c) {
+  function revealCell(r, c) {
+    if (r < 0 || r >= N || c < 0 || c >= N) return false;
     var cell = grid[r][c];
-    if (cell.open || cell.flag || done) return;
+    if (cell.open || cell.flag || done) return false;
     if (!started) {
       started = true;
       placeMines(r, c);
-      timer = setInterval(function () { secs++; timeEl.textContent = secs; }, 1000);
     }
     if (cell.mine) {
       cell.open = true;
+      cell.anim = 0;
+      syncCell(r, c);
       lose();
-      return;
+      return true;
     }
     flood(r, c);
-    render();
+    if (has3D) syncAll();
+    openedEl.textContent = opened;
+    state.score = opened;
+    state.opened = opened;
     if (opened === N * N - MINES) win();
+    return true;
   }
 
   function flood(r, c) {
     var cell = grid[r][c];
     if (cell.open || cell.flag) return;
     cell.open = true;
+    cell.anim = 0;
     opened++;
     if (cell.n === 0) {
       for (var dr = -1; dr <= 1; dr++) for (var dc = -1; dc <= 1; dc++) {
@@ -147,19 +281,40 @@
   }
 
   function toggleFlag(r, c) {
+    if (r < 0 || r >= N || c < 0 || c >= N) return false;
     var cell = grid[r][c];
-    if (cell.open || done) return;
+    if (cell.open || done) return false;
     cell.flag = !cell.flag;
     flags += cell.flag ? 1 : -1;
+    state.flags = flags;
     minesEl.textContent = MINES - flags;
-    render();
+    syncCell(r, c);
+    return true;
+  }
+
+  function toggleMode() {
+    flagMode = !flagMode;
+    state.flagMode = flagMode;
+    modeBtn.textContent = flagMode ? 'မုဒ်: အလံစိုက်မည်' : 'မုဒ်: ဖွင့်မည်';
+  }
+
+  function saveBest() {
+    if (opened > best) {
+      best = opened;
+      try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) {}
+      bestEl.textContent = best;
+    }
   }
 
   function lose() {
     done = true;
-    clearInterval(timer);
-    for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) if (grid[r][c].mine) grid[r][c].open = true;
-    render();
+    state.running = false;
+    state.gameOver = true;
+    saveBest();
+    for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) {
+      if (grid[r][c].mine) { grid[r][c].open = true; grid[r][c].anim = 0; }
+    }
+    if (has3D) syncAll();
     overTitle.textContent = 'မိုင်းထိသွားပြီ!';
     overText.textContent = 'အချိန်: ' + secs + ' စက္ကန့်';
     over.style.display = 'block';
@@ -167,37 +322,120 @@
 
   function win() {
     done = true;
-    clearInterval(timer);
+    state.running = false;
+    state.gameOver = true;
+    saveBest();
     overTitle.textContent = 'နိုင်ပြီ!';
     overText.textContent = 'မိုင်း ၁၀ လုံး အားလုံး ရှောင်နိုင်တယ် — အချိန်: ' + secs + ' စက္ကန့်';
     over.style.display = 'block';
   }
 
-  boardEl.addEventListener('click', function (e) {
-    var t = e.target;
-    if (!t.dataset || t.dataset.r === undefined) return;
-    var r = +t.dataset.r, c = +t.dataset.c;
-    if (flagMode) toggleFlag(r, c);
-    else reveal(r, c);
-  });
+  function update(dt) {
+    if (started && !done) {
+      // Clock uses raw dt so tests can step time directly.
+      elapsedFrac += dt;
+      var s = Math.floor(elapsedFrac);
+      if (s !== secs) { secs = s; state.secs = secs; timeEl.textContent = secs; }
+    }
+    // Open animation: revealed cubes lift and tilt, then settle flat.
+    if (has3D) {
+      var adt = Math.min(dt, 0.05);
+      for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) {
+        var cell = grid[r][c];
+        if (cell.anim < 1) {
+          cell.anim = Math.min(1, cell.anim + adt / 0.25);
+          var k = Math.sin(Math.PI * cell.anim);
+          meshes[r][c].position.y = 0.46 + k * 0.25;
+          meshes[r][c].rotation.x = -0.35 * k;
+        }
+      }
+      renderer.render(scene, camera);
+    }
+  }
 
-  var pressTimer = null;
-  boardEl.addEventListener('touchstart', function (e) {
-    var t = e.target;
-    if (!t.dataset || t.dataset.r === undefined) return;
-    var r = +t.dataset.r, c = +t.dataset.c;
-    pressTimer = setTimeout(function () { toggleFlag(r, c); }, 450);
+  // ---- Input: tap to reveal, long-press (or mode button) to flag ----
+  function pickCell(clientX, clientY) {
+    var rect = cv.getBoundingClientRect();
+    var px = (clientX - rect.left) * (W / rect.width);
+    var py = (clientY - rect.top) * (H / rect.height);
+    if (has3D && raycaster) {
+      var nx = (px / W) * 2 - 1;
+      var ny = -(py / H) * 2 + 1;
+      raycaster.setFromCamera({ x: nx, y: ny }, camera);
+      var flat = [];
+      for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) flat.push(meshes[r][c]);
+      var hits = raycaster.intersectObjects(flat);
+      if (hits.length > 0) return { r: hits[0].object.userData.r, c: hits[0].object.userData.c };
+      return null;
+    }
+    var c2 = Math.floor(px / W * N);
+    var r2 = Math.floor(py / H * N);
+    if (r2 < 0 || r2 >= N || c2 < 0 || c2 >= N) return null;
+    return { r: r2, c: c2 };
+  }
+
+  var pressTimer = null, pressCell = null, pressX = 0, pressY = 0;
+  cv.addEventListener('touchstart', function (e) {
+    var t = e.touches[0];
+    pressX = t.clientX; pressY = t.clientY;
+    pressCell = pickCell(t.clientX, t.clientY);
+    if (!pressCell) return;
+    var pc = pressCell;
+    pressTimer = setTimeout(function () { toggleFlag(pc.r, pc.c); pressTimer = null; }, 450);
   }, { passive: true });
-  boardEl.addEventListener('touchend', function () { clearTimeout(pressTimer); });
-  boardEl.addEventListener('touchmove', function () { clearTimeout(pressTimer); });
-
-  modeBtn.addEventListener('click', function () {
-    flagMode = !flagMode;
-    modeBtn.textContent = flagMode ? 'မုဒ်: အလံစိုက်မည်' : 'မုဒ်: ဖွင့်မည်';
+  cv.addEventListener('touchmove', function (e) {
+    var t = e.touches[0];
+    if (Math.abs(t.clientX - pressX) > 12 || Math.abs(t.clientY - pressY) > 12) {
+      clearTimeout(pressTimer); pressTimer = null;
+    }
+  }, { passive: true });
+  cv.addEventListener('touchend', function (e) {
+    var wasLong = !pressTimer && pressCell;
+    clearTimeout(pressTimer); pressTimer = null;
+    if (wasLong || !pressCell) { pressCell = null; return; }
+    var t = e.changedTouches[0];
+    var cell = pickCell(t.clientX, t.clientY);
+    pressCell = null;
+    if (!cell) return;
+    if (flagMode) toggleFlag(cell.r, cell.c);
+    else revealCell(cell.r, cell.c);
+  }, { passive: true });
+  cv.addEventListener('mousedown', function (e) {
+    pressX = e.clientX; pressY = e.clientY;
+    pressCell = pickCell(e.clientX, e.clientY);
   });
-
+  cv.addEventListener('mouseup', function (e) {
+    if (!pressCell) return;
+    var cell = pickCell(e.clientX, e.clientY);
+    pressCell = null;
+    if (!cell) return;
+    if (flagMode) toggleFlag(cell.r, cell.c);
+    else revealCell(cell.r, cell.c);
+  });
+  modeBtn.addEventListener('click', toggleMode);
   document.getElementById('again').addEventListener('click', reset);
+
+  window.__game = {
+    state: state, start: reset, reset: reset, update: update,
+    revealCell: revealCell, toggleFlag: toggleFlag, toggleMode: toggleMode,
+    grid: grid,
+    get size() { return N; },
+    get mines() { return MINES; }
+  };
+  // Keep __game.grid live: re-point after each reset.
+  var origReset = reset;
+  window.__game.start = function () { origReset(); window.__game.grid = grid; };
+  window.__game.reset = window.__game.start;
+
   reset();
+  window.__game.grid = grid;
+  var last = Date.now();
+  (function loop() {
+    requestAnimationFrame(loop);
+    var now = Date.now();
+    update((now - last) / 1000);
+    last = now;
+  })();
 })();
 </script>
 </body>

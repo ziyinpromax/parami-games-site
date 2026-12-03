@@ -1,8 +1,22 @@
 # Parami Online Game — site
 
-Parami's own free HTML5 games. Played instantly online — no download, no account, no ads.
+Parami's own free HTML5 games. Played instantly online — no download, no ads.
 
-- Portal: `index.html` (renders sections from `games.json`)
-- 12 original single-file games, inline CSS/JS only, zero external CDNs
+- Portal: `index.html` (renders genre sections from `games.json`)
+- 12 original games, all real 3D (Three.js r128 vendored once as
+  `lib/three.min.js`, shared by every game — no CDN at runtime) with a
+  small shared helper `lib/g3.js` (renderer, sunset scene, swipe,
+  best-score). Conventions in `3D-CONVENTIONS.md`. All art is original
+  low-poly procedural shapes — never Subway Surfers or any other game's
+  assets (the runner is our own low-poly endless runner, NOT Subway
+  Surfers). Each game keeps its mechanics, Burmese UI and file name, and
+  exposes `window.__game` test hooks (state/score/start + actions).
 - Tile covers are original PIL-drawn art in `tiles/`
+- Genres (6): racing (ပြိုင်ကား), puzzle (ပဟေဠိ), action (ပစ်),
+  sports (အားကစား), board (ဘုတ်ဂိမ်း), strategy (ဗျူဟာ)
+- Accounts: username/password login via the Cloudflare Worker
+  `parami-games-auth` (Hiddify account, deployed 2026-12-03) —
+  `cloudflare-worker/` has the source, tests and deploy notes. The Worker
+  stores salted password hashes (never plaintext), session tokens,
+  per-user favorites and best scores in KV.
 - Live: https://ziyinpromax.github.io/parami-games-site/

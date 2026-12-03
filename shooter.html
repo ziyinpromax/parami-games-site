@@ -21,6 +21,8 @@
   button { font-size: 17px; font-weight: bold; background: #7c3aed; color: #fff; border: 0;
     border-radius: 10px; padding: 12px 26px; cursor: pointer; }
   .back { display: block; margin: 10px 0 16px; color: #93c5fd; font-size: 14px; }
+  #nogl { display: none; font-size: 14px; color: #fca5a5; margin: 8px 12px; }
+  #dbl { display: none; font-size: 13px; color: #facc15; margin: 2px 0; }
 </style>
 </head>
 <body>
@@ -34,247 +36,458 @@
     <button id="again">ထပ်ဆော့မည်</button>
   </div>
 </div>
+<p id="nogl">WebGL မရပါ — ဂိမ်းက ဆက်လက်အလုပ်လုပ်ပေမယ့် 3D မြင်ကွင်း မပြပါ</p>
+<p id="dbl">နှစ်ဆ ပစ် — ON</p>
 <p class="hint">လက်နဲ့ ဆွဲပြီး ယာဉ်ကို ရွှေ့ပါ — သေနတ်က အလိုလို ပစ်မယ်</p>
 <a class="back" href="index.html">ဂိမ်းစာရင်းသို့ ပြန်သွားမည်</a>
+<script src="lib/three.min.js"></script>
+<script src="lib/g3.js"></script>
 <script>
 (function () {
   var cv = document.getElementById('cv');
-  var ctx = cv.getContext('2d');
   var scoreEl = document.getElementById('score');
   var bestEl = document.getElementById('best');
   var livesEl = document.getElementById('lives');
   var over = document.getElementById('over');
   var overText = document.getElementById('overText');
+  var dblEl = document.getElementById('dbl');
   var W = 360, H = 600;
+  var BEST_KEY = 'parami-shooter-best';
   var best = 0;
-  try { best = parseInt(localStorage.getItem('parami-shooter-best') || '0', 10) || 0; } catch (e) {}
+  try { best = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0; } catch (e) {}
   bestEl.textContent = best;
+
+  // ----- 3D setup (guarded: logic still runs without WebGL) -----
+  // Logic lives in the original 2D space (x 0..360, y 0..600) and is mapped
+  // to 3D: worldX = (x-180)*0.033, worldZ = (y-600)*0.04, on the XZ plane.
+  var HAS3 = (typeof THREE !== 'undefined') && !!window.G3;
+  var renderer = null, scene = null, camera = null;
+  if (HAS3) {
+    try {
+      renderer = G3.renderer(cv);
+      scene = G3.sunsetScene(0x0b1026);
+      camera = new THREE.PerspectiveCamera(58, 360 / 600, 0.1, 120);
+      camera.position.set(0, 10, 11);
+      camera.lookAt(0, 0, -11);
+    } catch (e) { renderer = null; scene = null; camera = null; }
+  }
+  if (!renderer) document.getElementById('nogl').style.display = 'block';
+
+  function wx(x) { return (x - 180) * 0.033; }
+  function wz(y) { return (y - 600) * 0.04; }
+
+  var geoCache = {}, matCache = {};
+  function geoBox(w, h, d) {
+    var k = w + ',' + h + ',' + d;
+    if (!geoCache[k]) geoCache[k] = new THREE.BoxGeometry(w, h, d);
+    return geoCache[k];
+  }
+  function mat(color) {
+    if (!matCache[color]) matCache[color] = new THREE.MeshLambertMaterial({ color: color });
+    return matCache[color];
+  }
+  function matBasic(color) {
+    var k = 'b' + color;
+    if (!matCache[k]) matCache[k] = new THREE.MeshBasicMaterial({ color: color });
+    return matCache[k];
+  }
+
+  var state = { running: false, score: 0, gameOver: false, lives: 3, level: 1 };
 
   var player, bullets, ebullets, enemies, stars, powerups, parts;
   var score, lives, kills, level, fireIn, spawnIn, running, raf, px, py, doubleUntil, now;
+  var playerMesh, starPoints, starPos, nebulas;
+
+  // ----- Starfield (one THREE.Points, positions drift toward the player) -----
+  function buildStars() {
+    if (starPoints && scene) scene.remove(starPoints);
+    if (nebulas && scene) for (var n0 = 0; n0 < nebulas.length; n0++) scene.remove(nebulas[n0]);
+    starPoints = null; nebulas = [];
+    stars = [];
+    for (var i = 0; i < 70; i++) {
+      stars.push({ x: Math.random() * W, y: Math.random() * H, s: Math.random() * 1.6 + 0.4 });
+    }
+    if (!scene) { starPoints = null; return; }
+    starPos = new Float32Array(70 * 3);
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    starPoints = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xe2e8f0, size: 0.18 }));
+    scene.add(starPoints);
+    // faint nebula clouds far away
+    nebulas = [];
+    var cols = [0x7c3aed, 0x1d4ed8, 0xbe185d];
+    for (var n = 0; n < 3; n++) {
+      var nb = new THREE.Mesh(new THREE.SphereGeometry(4 + Math.random() * 2.5, 12, 10),
+        new THREE.MeshBasicMaterial({ color: cols[n], transparent: true, opacity: 0.22 }));
+      nb.position.set(-7 + n * 7, -0.5 + Math.random(), -26 - Math.random() * 4);
+      nb.scale.y = 0.5;
+      scene.add(nb);
+      nebulas.push(nb);
+    }
+  }
+
+  function syncStars() {
+    if (!starPoints) return;
+    for (var i = 0; i < stars.length; i++) {
+      starPos[i * 3] = wx(stars[i].x);
+      starPos[i * 3 + 1] = (Math.random() < 0.5 ? -0.4 : 0.4) * (0.5 + (i % 5) * 0.2);
+      starPos[i * 3 + 2] = wz(stars[i].y);
+    }
+    starPoints.geometry.attributes.position.needsUpdate = true;
+  }
+
+  // ----- Ship / enemy / bullet meshes -----
+  function buildPlayerMesh() {
+    if (!scene) { playerMesh = null; return; }
+    var g = new THREE.Group();
+    var nose = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.5, 4), mat(0x38bdf8));
+    nose.rotation.x = -Math.PI / 2;
+    nose.rotation.y = Math.PI / 4;
+    g.add(nose);
+    var wingL = new THREE.Mesh(geoBox(0.9, 0.1, 0.6), mat(0x0284c7));
+    wingL.position.set(-0.55, 0, 0.45);
+    g.add(wingL);
+    var wingR = new THREE.Mesh(geoBox(0.9, 0.1, 0.6), mat(0x0284c7));
+    wingR.position.set(0.55, 0, 0.45);
+    g.add(wingR);
+    var cockpit = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), matBasic(0xe0f2fe));
+    cockpit.position.set(0, 0.22, 0.1);
+    g.add(cockpit);
+    var engine = new THREE.Mesh(geoBox(0.3, 0.12, 0.3), matBasic(0xfacc15));
+    engine.position.set(0, 0, 0.75);
+    g.add(engine);
+    g.position.set(wx(player.x), 0.6, wz(player.y));
+    scene.add(g);
+    playerMesh = g;
+  }
+
+  function enemyMesh(e) {
+    if (!scene) return null;
+    var g = new THREE.Group();
+    var big = e.hp === 2;
+    var body = new THREE.Mesh(new THREE.SphereGeometry(big ? 0.72 : 0.55, 12, 8), mat(big ? 0xdc2626 : 0xf97316));
+    body.scale.y = 0.4;
+    g.add(body);
+    var dome = new THREE.Mesh(new THREE.SphereGeometry(big ? 0.34 : 0.26, 10, 8), mat(0x1e293b));
+    dome.position.y = 0.28;
+    g.add(dome);
+    var ring = new THREE.Mesh(new THREE.TorusGeometry(big ? 0.72 : 0.55, 0.07, 6, 18), matBasic(0xfde68a));
+    ring.rotation.x = Math.PI / 2;
+    g.add(ring);
+    g.position.set(wx(e.x), 0.6, wz(e.y));
+    scene.add(g);
+    return g;
+  }
+
+  function bulletMesh(b, enemy) {
+    if (!scene) return null;
+    var m;
+    if (enemy) {
+      m = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), matBasic(0xf87171));
+    } else {
+      m = new THREE.Mesh(geoBox(0.12, 0.12, 0.7), matBasic(0xfacc15));
+    }
+    m.position.set(wx(b.x), 0.6, wz(b.y));
+    scene.add(m);
+    return m;
+  }
+
+  function powerupMesh(p) {
+    if (!scene) return null;
+    var g = new THREE.Group();
+    var ring = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.13, 8, 16), matBasic(0xfacc15));
+    ring.rotation.x = Math.PI / 2;
+    g.add(ring);
+    var core = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), matBasic(0xfef9c3));
+    g.add(core);
+    g.position.set(wx(p.x), 0.6, wz(p.y));
+    scene.add(g);
+    return g;
+  }
+
+  function explosionMesh(x, y, color) {
+    if (!scene) return null;
+    var m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 10),
+      new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.9 }));
+    m.position.set(wx(x), 0.6, wz(y));
+    scene.add(m);
+    return m;
+  }
+
+  function removeMesh(m) { if (m && scene) scene.remove(m); }
 
   function reset() {
     player = { x: W / 2, y: H - 90, r: 16 };
+    var i;
+    for (i = 0; i < bullets.length; i++) removeMesh(bullets[i].mesh);
+    for (i = 0; i < ebullets.length; i++) removeMesh(ebullets[i].mesh);
+    for (i = 0; i < enemies.length; i++) removeMesh(enemies[i].mesh);
+    for (i = 0; i < powerups.length; i++) removeMesh(powerups[i].mesh);
+    for (i = 0; i < parts.length; i++) removeMesh(parts[i].mesh);
     bullets = []; ebullets = []; enemies = []; powerups = []; parts = [];
-    stars = [];
-    for (var i = 0; i < 70; i++) stars.push({ x: Math.random() * W, y: Math.random() * H, s: Math.random() * 1.6 + 0.4 });
     score = 0; lives = 3; kills = 0; level = 1; fireIn = 0; spawnIn = 50;
     running = true; px = player.x; py = player.y; doubleUntil = 0; now = 0;
+    state.running = true; state.gameOver = false; state.score = 0;
+    state.lives = 3; state.level = 1;
     livesEl.textContent = lives; scoreEl.textContent = '0';
+    dblEl.style.display = 'none';
     over.style.display = 'none';
+    buildStars();
+    if (playerMesh) { playerMesh.position.set(wx(player.x), 0.6, wz(player.y)); }
     loop();
   }
 
   function spawnEnemy() {
     var hp = Math.random() < Math.min(0.45, level * 0.06) ? 2 : 1;
-    enemies.push({
+    var e = {
       x: 30 + Math.random() * (W - 60), y: -30, r: hp === 2 ? 20 : 15,
       hp: hp, vy: 1.1 + Math.random() * 0.9 + level * 0.12,
       vx: (Math.random() - 0.5) * 1.2, t: Math.random() * 6.28,
-      shootIn: 90 + Math.random() * 120
-    });
+      shootIn: 90 + Math.random() * 120, mesh: null
+    };
+    e.mesh = enemyMesh(e);
+    enemies.push(e);
+    return e;
+  }
+
+  function spawnPowerup(x, y) {
+    var p = { x: x, y: y, vy: 1.6, r: 11, mesh: null };
+    p.mesh = powerupMesh(p);
+    powerups.push(p);
+    return p;
   }
 
   function explode(x, y, color) {
+    var hex = (color === '#38bdf8') ? 0x38bdf8 : 0xf97316;
     for (var i = 0; i < 12; i++) {
       parts.push({ x: x, y: y, vx: (Math.random() - 0.5) * 5, vy: (Math.random() - 0.5) * 5,
-        life: 22, color: color });
+        life: 22, color: color, mesh: explosionMesh(x, y, hex) });
     }
   }
 
   function dist(a, b) { var dx = a.x - b.x, dy = a.y - b.y; return Math.sqrt(dx * dx + dy * dy); }
 
-  function loop() {
+  // One manual volley (tap also fires; auto-fire calls this too).
+  function fire() {
     if (!running) return;
-    raf = requestAnimationFrame(loop);
-    now++;
-    // stars drift
-    for (var s = 0; s < stars.length; s++) {
-      stars[s].y += stars[s].s;
-      if (stars[s].y > H) { stars[s].y = 0; stars[s].x = Math.random() * W; }
+    var dbl = now < doubleUntil;
+    var b1 = { x: player.x, y: player.y - 20, vy: -9, r: 4, mesh: null };
+    b1.mesh = bulletMesh(b1, false);
+    bullets.push(b1);
+    if (dbl) {
+      var b2 = { x: player.x - 12, y: player.y - 12, vy: -9, r: 4, mesh: null };
+      b2.mesh = bulletMesh(b2, false);
+      bullets.push(b2);
+      var b3 = { x: player.x + 12, y: player.y - 12, vy: -9, r: 4, mesh: null };
+      b3.mesh = bulletMesh(b3, false);
+      bullets.push(b3);
     }
-    // player follows finger
-    player.x += (px - player.x) * 0.35;
-    player.y += (py - player.y) * 0.35;
-    player.x = Math.max(18, Math.min(W - 18, player.x));
-    player.y = Math.max(H * 0.45, Math.min(H - 40, player.y));
-    // auto fire
-    fireIn--;
-    if (fireIn <= 0) {
-      fireIn = 13;
-      var dbl = now < doubleUntil;
-      bullets.push({ x: player.x, y: player.y - 20, vy: -9, r: 4 });
-      if (dbl) {
-        bullets.push({ x: player.x - 12, y: player.y - 12, vy: -9, r: 4 });
-        bullets.push({ x: player.x + 12, y: player.y - 12, vy: -9, r: 4 });
-      }
-    }
-    // spawn
-    spawnIn--;
-    if (spawnIn <= 0) { spawnEnemy(); spawnIn = Math.max(24, 62 - level * 5); }
-    // bullets
-    for (var i = bullets.length - 1; i >= 0; i--) {
-      bullets[i].y += bullets[i].vy;
-      if (bullets[i].y < -10) bullets.splice(i, 1);
-    }
-    // enemies
-    for (var j = enemies.length - 1; j >= 0; j--) {
-      var e = enemies[j];
-      e.t += 0.05;
-      e.y += e.vy;
-      e.x += Math.sin(e.t) * 0.8 + e.vx;
-      e.x = Math.max(16, Math.min(W - 16, e.x));
-      e.shootIn--;
-      if (e.shootIn <= 0 && e.y > 0 && e.y < H * 0.55) {
-        e.shootIn = 110 + Math.random() * 90;
-        ebullets.push({ x: e.x, y: e.y + e.r, vy: 3.4, r: 4 });
-      }
-      if (e.y > H + 30) { enemies.splice(j, 1); continue; }
-      // hit by bullet?
-      for (var k = bullets.length - 1; k >= 0; k--) {
-        if (dist(bullets[k], e) < e.r + bullets[k].r) {
-          bullets.splice(k, 1);
-          e.hp--;
-          if (e.hp <= 0) {
-            explode(e.x, e.y, '#f97316');
-            enemies.splice(j, 1);
-            score += e.r >= 20 ? 20 : 10;
-            kills++;
-            if (kills % 10 === 0) level++;
-            if (Math.random() < 0.08) powerups.push({ x: e.x, y: e.y, vy: 1.6, r: 11 });
-            scoreEl.textContent = score;
-          }
-          break;
-        }
-      }
-      if (j >= enemies.length) continue;
-      // crash into player?
-      if (dist(e, player) < e.r + player.r - 4) {
-        explode(e.x, e.y, '#f97316');
-        enemies.splice(j, 1);
-        hitPlayer();
-      }
-    }
-    // enemy bullets
-    for (var m = ebullets.length - 1; m >= 0; m--) {
-      ebullets[m].y += ebullets[m].vy;
-      if (ebullets[m].y > H + 10) { ebullets.splice(m, 1); continue; }
-      if (dist(ebullets[m], player) < player.r + ebullets[m].r - 3) {
-        ebullets.splice(m, 1);
-        hitPlayer();
-      }
-    }
-    // powerups
-    for (var p = powerups.length - 1; p >= 0; p--) {
-      powerups[p].y += powerups[p].vy;
-      if (powerups[p].y > H + 16) { powerups.splice(p, 1); continue; }
-      if (dist(powerups[p], player) < player.r + powerups[p].r) {
-        powerups.splice(p, 1);
-        doubleUntil = now + 600;
-      }
-    }
-    // particles
-    for (var q = parts.length - 1; q >= 0; q--) {
-      parts[q].x += parts[q].vx; parts[q].y += parts[q].vy; parts[q].life--;
-      if (parts[q].life <= 0) parts.splice(q, 1);
-    }
-    draw();
+  }
+
+  function moveTo(x, y) {
+    px = Math.max(18, Math.min(W - 18, x));
+    py = Math.max(H * 0.45, Math.min(H - 40, y));
   }
 
   function hitPlayer() {
     explode(player.x, player.y, '#38bdf8');
     lives--;
+    state.lives = lives;
     livesEl.textContent = lives;
     if (lives <= 0) gameOver();
   }
 
   function gameOver() {
     running = false;
-    cancelAnimationFrame(raf);
+    state.running = false; state.gameOver = true;
+    if (raf) cancelAnimationFrame(raf);
     if (score > best) {
       best = score;
-      try { localStorage.setItem('parami-shooter-best', String(best)); } catch (e) {}
+      try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) {}
       bestEl.textContent = best;
     }
     overText.textContent = 'အမှတ်: ' + score + '  •  အကောင်းဆုံး: ' + best + '  •  အဆင့်: ' + level;
     over.style.display = 'block';
   }
 
-  function draw() {
-    ctx.fillStyle = '#0b1026';
-    ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = '#e2e8f0';
-    for (var i = 0; i < stars.length; i++) ctx.fillRect(stars[i].x, stars[i].y, 2, 2);
-    // powerups
-    for (var p = 0; p < powerups.length; p++) {
-      ctx.fillStyle = '#facc15';
-      ctx.beginPath(); ctx.arc(powerups[p].x, powerups[p].y, powerups[p].r, 0, 6.283); ctx.fill();
-      ctx.fillStyle = '#0b1026';
-      ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('P', powerups[p].x, powerups[p].y + 1);
+  // One frame of logic + view sync. dt = number of frames to step.
+  function update(dt) {
+    if (!running) return;
+    var steps = dt || 1;
+    for (var s = 0; s < steps; s++) {
+      if (!running) break;
+      now++;
+      var i, j, k, m, p, q;
+      // stars drift
+      for (i = 0; i < stars.length; i++) {
+        stars[i].y += stars[i].s;
+        if (stars[i].y > H) { stars[i].y = 0; stars[i].x = Math.random() * W; }
+      }
+      // player follows finger
+      player.x += (px - player.x) * 0.35;
+      player.y += (py - player.y) * 0.35;
+      player.x = Math.max(18, Math.min(W - 18, player.x));
+      player.y = Math.max(H * 0.45, Math.min(H - 40, player.y));
+      if (playerMesh) {
+        playerMesh.position.set(wx(player.x), 0.6, wz(player.y));
+        playerMesh.rotation.y = (px - player.x) * 0.01;
+      }
+      // auto fire
+      fireIn--;
+      if (fireIn <= 0) { fireIn = 13; fire(); }
+      // spawn
+      spawnIn--;
+      if (spawnIn <= 0) { spawnEnemy(); spawnIn = Math.max(24, 62 - level * 5); }
+      // bullets
+      for (i = bullets.length - 1; i >= 0; i--) {
+        bullets[i].y += bullets[i].vy;
+        if (bullets[i].mesh) bullets[i].mesh.position.z = wz(bullets[i].y);
+        if (bullets[i].y < -10) { removeMesh(bullets[i].mesh); bullets.splice(i, 1); }
+      }
+      // enemies
+      for (j = enemies.length - 1; j >= 0; j--) {
+        var e = enemies[j];
+        e.t += 0.05;
+        e.y += e.vy;
+        e.x += Math.sin(e.t) * 0.8 + e.vx;
+        e.x = Math.max(16, Math.min(W - 16, e.x));
+        if (e.mesh) e.mesh.position.set(wx(e.x), 0.6, wz(e.y));
+        e.shootIn--;
+        if (e.shootIn <= 0 && e.y > 0 && e.y < H * 0.55) {
+          e.shootIn = 110 + Math.random() * 90;
+          var eb = { x: e.x, y: e.y + e.r, vy: 3.4, r: 4, mesh: null };
+          eb.mesh = bulletMesh(eb, true);
+          ebullets.push(eb);
+        }
+        if (e.y > H + 30) { removeMesh(e.mesh); enemies.splice(j, 1); continue; }
+        for (k = bullets.length - 1; k >= 0; k--) {
+          if (dist(bullets[k], e) < e.r + bullets[k].r) {
+            removeMesh(bullets[k].mesh);
+            bullets.splice(k, 1);
+            e.hp--;
+            if (e.hp <= 0) {
+              explode(e.x, e.y, '#f97316');
+              removeMesh(e.mesh);
+              enemies.splice(j, 1);
+              score += e.r >= 20 ? 20 : 10;
+              state.score = score;
+              kills++;
+              if (kills % 10 === 0) { level++; state.level = level; }
+              if (Math.random() < 0.08) spawnPowerup(e.x, e.y);
+              scoreEl.textContent = score;
+            }
+            break;
+          }
+        }
+        if (j >= enemies.length) continue;
+        if (dist(e, player) < e.r + player.r - 4) {
+          explode(e.x, e.y, '#f97316');
+          removeMesh(e.mesh);
+          enemies.splice(j, 1);
+          hitPlayer();
+        }
+      }
+      // enemy bullets
+      for (m = ebullets.length - 1; m >= 0; m--) {
+        ebullets[m].y += ebullets[m].vy;
+        if (ebullets[m].mesh) ebullets[m].mesh.position.z = wz(ebullets[m].y);
+        if (ebullets[m].y > H + 10) { removeMesh(ebullets[m].mesh); ebullets.splice(m, 1); continue; }
+        if (dist(ebullets[m], player) < player.r + ebullets[m].r - 3) {
+          removeMesh(ebullets[m].mesh);
+          ebullets.splice(m, 1);
+          hitPlayer();
+        }
+      }
+      // powerups
+      for (p = powerups.length - 1; p >= 0; p--) {
+        powerups[p].y += powerups[p].vy;
+        if (powerups[p].mesh) {
+          powerups[p].mesh.position.z = wz(powerups[p].y);
+          powerups[p].mesh.rotation.y += 0.1;
+        }
+        if (powerups[p].y > H + 16) { removeMesh(powerups[p].mesh); powerups.splice(p, 1); continue; }
+        if (dist(powerups[p], player) < player.r + powerups[p].r) {
+          removeMesh(powerups[p].mesh);
+          powerups.splice(p, 1);
+          doubleUntil = now + 600;
+        }
+      }
+      dblEl.style.display = (now < doubleUntil) ? 'block' : 'none';
+      // particles (expanding fading spheres)
+      for (q = parts.length - 1; q >= 0; q--) {
+        parts[q].x += parts[q].vx; parts[q].y += parts[q].vy; parts[q].life--;
+        if (parts[q].mesh) {
+          var f = 1 - parts[q].life / 22;
+          parts[q].mesh.scale.set(1 + f * 3, 1 + f * 3, 1 + f * 3);
+          parts[q].mesh.material.opacity = parts[q].life / 22 * 0.9;
+          parts[q].mesh.position.set(wx(parts[q].x), 0.6, wz(parts[q].y));
+        }
+        if (parts[q].life <= 0) { removeMesh(parts[q].mesh); parts.splice(q, 1); }
+      }
+      syncStars();
     }
-    // enemies
-    for (var j = 0; j < enemies.length; j++) {
-      var e = enemies[j];
-      ctx.fillStyle = e.hp === 2 ? '#dc2626' : '#f97316';
-      ctx.beginPath();
-      ctx.moveTo(e.x, e.y + e.r);
-      ctx.lineTo(e.x - e.r, e.y - e.r * 0.7);
-      ctx.lineTo(e.x + e.r, e.y - e.r * 0.7);
-      ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#1e293b';
-      ctx.beginPath(); ctx.arc(e.x, e.y - 2, e.r * 0.4, 0, 6.283); ctx.fill();
-    }
-    // enemy bullets
-    ctx.fillStyle = '#f87171';
-    for (var m = 0; m < ebullets.length; m++) {
-      ctx.beginPath(); ctx.arc(ebullets[m].x, ebullets[m].y, ebullets[m].r, 0, 6.283); ctx.fill();
-    }
-    // player bullets
-    ctx.fillStyle = '#facc15';
-    for (var k = 0; k < bullets.length; k++) {
-      ctx.fillRect(bullets[k].x - 2, bullets[k].y - 8, 4, 12);
-    }
-    // player ship
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath();
-    ctx.moveTo(player.x, player.y - 18);
-    ctx.lineTo(player.x - 15, player.y + 14);
-    ctx.lineTo(player.x, player.y + 6);
-    ctx.lineTo(player.x + 15, player.y + 14);
-    ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#e0f2fe';
-    ctx.beginPath(); ctx.arc(player.x, player.y - 2, 5, 0, 6.283); ctx.fill();
-    // particles
-    for (var q = 0; q < parts.length; q++) {
-      ctx.globalAlpha = parts[q].life / 22;
-      ctx.fillStyle = parts[q].color;
-      ctx.fillRect(parts[q].x - 2, parts[q].y - 2, 4, 4);
-    }
-    ctx.globalAlpha = 1;
-    if (now < doubleUntil) {
-      ctx.fillStyle = '#facc15';
-      ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-      ctx.fillText('နှစ်ဆ ပစ် — ON', 8, 8);
-    }
+    render();
+  }
+
+  function render() {
+    if (!renderer || !scene || !camera) return;
+    try {
+      var w = cv.clientWidth || 360, h = cv.clientHeight || 600;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.render(scene, camera);
+    } catch (e) {}
+  }
+
+  function loop() {
+    if (!running) return;
+    raf = requestAnimationFrame(loop);
+    update(1);
   }
 
   function toGame(clientX, clientY) {
     var r = cv.getBoundingClientRect();
-    return { x: (clientX - r.left) * (W / r.width), y: (clientY - r.top) * (H / r.height) };
+    return { x: (clientX - r.left) * (W / (r.width || 1)), y: (clientY - r.top) * (H / (r.height || 1)) };
   }
-  cv.addEventListener('touchstart', function (e) { e.preventDefault(); var p = toGame(e.touches[0].clientX, e.touches[0].clientY); px = p.x; py = p.y; }, { passive: false });
-  cv.addEventListener('touchmove', function (e) { e.preventDefault(); var p = toGame(e.touches[0].clientX, e.touches[0].clientY); px = p.x; py = p.y; }, { passive: false });
-  cv.addEventListener('mousedown', function (e) { var p = toGame(e.clientX, e.clientY); px = p.x; py = p.y; });
-  cv.addEventListener('mousemove', function (e) { if (e.buttons) { var p = toGame(e.clientX, e.clientY); px = p.x; py = p.y; } });
-  document.addEventListener('keydown', function (e) {
-    if (e.key === 'ArrowLeft') px = player.x - 40;
-    if (e.key === 'ArrowRight') px = player.x + 40;
-    if (e.key === 'ArrowUp') py = player.y - 30;
-    if (e.key === 'ArrowDown') py = player.y + 30;
-  });
+  cv.addEventListener('touchstart', function (e) { e.preventDefault(); var p = toGame(e.touches[0].clientX, e.touches[0].clientY); moveTo(p.x, p.y); }, { passive: false });
+  cv.addEventListener('touchmove', function (e) { e.preventDefault(); var p = toGame(e.touches[0].clientX, e.touches[0].clientY); moveTo(p.x, p.y); }, { passive: false });
+  cv.addEventListener('mousedown', function (e) { var p = toGame(e.clientX, e.clientY); moveTo(p.x, p.y); });
+  cv.addEventListener('mousemove', function (e) { if (e.buttons) { var p = toGame(e.clientX, e.clientY); moveTo(p.x, p.y); } });
+  cv.addEventListener('click', function () { fire(); });
+  if (window.G3) {
+    G3.swipe(cv, function (dir) {
+      if (dir === 'left') moveTo(player.x - 40, player.y);
+      else if (dir === 'right') moveTo(player.x + 40, player.y);
+      else if (dir === 'up') moveTo(player.x, player.y - 30);
+      else if (dir === 'down') moveTo(player.x, player.y + 30);
+      else if (dir === 'tap') fire();
+    });
+  } else {
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowLeft') moveTo(player.x - 40, player.y);
+      if (e.key === 'ArrowRight') moveTo(player.x + 40, player.y);
+      if (e.key === 'ArrowUp') moveTo(player.x, player.y - 30);
+      if (e.key === 'ArrowDown') moveTo(player.x, player.y + 30);
+      if (e.key === ' ') fire();
+    });
+  }
   document.getElementById('again').addEventListener('click', reset);
+
+  bullets = []; ebullets = []; enemies = []; powerups = []; parts = [];
+  buildStars();
   reset();
+  buildPlayerMesh();
+
+  window.__game = {
+    state: state,
+    start: reset,
+    update: update,
+    fire: fire,
+    moveTo: moveTo,
+    spawnEnemy: spawnEnemy,
+    spawnPowerup: spawnPowerup
+  };
 })();
 </script>
 </body>

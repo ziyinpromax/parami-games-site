@@ -14,18 +14,50 @@
     font-size: 24px; font-weight: bold; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
   .topbar .t1 { font-size: 19px; font-weight: bold; color: #14532d; }
   .topbar .t2 { font-size: 12px; color: #4b5563; }
+  .authbox { margin-left: auto; text-align: right; flex-shrink: 0; }
+  .authbox .who { font-size: 14px; font-weight: bold; color: #14532d; }
+  .btn { font-size: 14px; font-weight: bold; background: #14532d; color: #fff; border: 0;
+    border-radius: 10px; padding: 9px 14px; cursor: pointer; }
+  .btn.ghost { background: #e2e8f0; color: #1e293b; }
+  .btn:disabled { background: #94a3b8; cursor: default; }
+  #loginbox { display: none; background: #fff; margin: 14px 14px 0; border-radius: 18px; padding: 16px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+  #loginbox h2 { font-size: 18px; color: #14532d; margin-bottom: 10px; }
+  #loginbox input { display: block; width: 100%; font-size: 16px; padding: 10px 12px; margin-bottom: 10px;
+    border: 1px solid #cbd5e1; border-radius: 10px; }
+  #loginbox .rowbtn { display: flex; gap: 10px; }
+  #loginbox .rowbtn .btn { flex: 1; padding: 11px 0; font-size: 16px; }
+  #loginmsg { font-size: 14px; color: #b91c1c; margin-top: 10px; min-height: 18px; }
+  #loginmsg.ok { color: #15803d; }
+  .notconn { font-size: 14px; color: #92400e; background: #fef3c7; border-radius: 10px; padding: 10px 12px;
+    margin-bottom: 10px; line-height: 1.5; }
+  .catchips { display: flex; gap: 8px; overflow-x: auto; margin: 16px 14px 0; padding: 2px 2px 6px;
+    -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .catchips::-webkit-scrollbar { display: none; }
+  .chip { flex: 0 0 auto; font-size: 15px; font-weight: bold; background: #fff; color: #1e293b;
+    border: 0; border-radius: 999px; padding: 9px 16px; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,.12); }
+  .chip.on { background: #14532d; color: #fff; }
   .section { margin: 16px 14px 0; border-radius: 20px; padding: 14px 12px 16px; }
-  .sec-popular { background: #fde047; }
-  .sec-new { background: #e9d5ff; }
-  .sec-together { background: #fbcfe8; }
+  .sec-racing { background: #fde047; }
+  .sec-puzzle { background: #e9d5ff; }
+  .sec-action { background: #fecaca; }
+  .sec-sports { background: #bbf7d0; }
+  .sec-board { background: #fbcfe8; }
+  .sec-strategy { background: #bfdbfe; }
   .sec-title { font-size: 20px; font-weight: bold; color: #1e293b; margin: 0 4px 12px; }
   .row { display: flex; gap: 12px; overflow-x: auto; padding: 2px 4px 6px;
     -webkit-overflow-scrolling: touch; scrollbar-width: none; }
   .row::-webkit-scrollbar { display: none; }
-  a.tile { flex: 0 0 148px; text-decoration: none; color: inherit; }
+  .tilewrap { flex: 0 0 148px; position: relative; }
+  a.tile { display: block; text-decoration: none; color: inherit; }
   a.tile img { width: 148px; height: 148px; border-radius: 18px; display: block;
     box-shadow: 0 3px 8px rgba(0,0,0,.25); background: #fff; }
   a.tile .nm { font-size: 14px; font-weight: bold; margin-top: 6px; text-align: center; color: #1e293b; }
+  a.tile .best { font-size: 12px; margin-top: 2px; text-align: center; color: #475569; min-height: 14px; }
+  .star { position: absolute; top: 6px; right: 6px; width: 34px; height: 34px; border-radius: 50%;
+    border: 0; background: rgba(255,255,255,.92); color: #94a3b8; font-size: 20px; line-height: 1;
+    cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,.25); padding: 0; }
+  .star.fav { color: #f59e0b; }
   .note { text-align: center; color: #334155; font-size: 12px; margin: 18px 16px 0; line-height: 1.6; }
   #loading { text-align: center; color: #14532d; font-size: 15px; margin: 30px 0; }
   #error { display: none; background: #fff; margin: 20px 14px 0; border-radius: 16px; padding: 20px;
@@ -39,37 +71,141 @@
 <div class="topbar">
   <div class="logo">G</div>
   <div><div class="t1">Parami Online Game</div><div class="t2">ကိုယ်ပိုင်ဂိမ်းများ — အလကား, ဒေါင်းစရာမလို</div></div>
+  <div class="authbox" id="authbox"></div>
 </div>
+<div id="loginbox">
+  <h2>အကောင့်</h2>
+  <div class="notconn" id="notconn" style="display:none">အကောင့်စနစ် မချိတ်ရသေးပါ — Worker မရှိသေးပါ။ အကောင့်ဖွင့်ပြီး ဝင်လို့မရသေးပါ။</div>
+  <input id="inUser" type="text" placeholder="Username (အင်္ဂလိပ်စာ, ဂဏန်း, _)" maxlength="20" autocomplete="username">
+  <input id="inPass" type="password" placeholder="Password (အနည်းဆုံး ၆ လုံး)" autocomplete="current-password">
+  <div class="rowbtn">
+    <button class="btn" id="btnLogin">အကောင့်ဝင်မည်</button>
+    <button class="btn ghost" id="btnRegister">အကောင့်ဖွင့်မည်</button>
+  </div>
+  <div id="loginmsg"></div>
+</div>
+<div class="catchips" id="catchips"></div>
 <div id="loading">ဂိမ်းတွေ ဖွင့်နေသည်…</div>
 <div id="error">
   <p>အင်တာနက် မရပါ — ဂိမ်းစာရင်း ဖွင့်မရပါ။ အင်တာနက် စစ်ပြီး ထပ်ကြိုးစားပါ။</p>
   <button onclick="location.reload()">ထပ်ကြိုးစားမည်</button>
 </div>
 <div id="sections"></div>
-<p class="note">တစ်ယောက်တည်း ဆော့တဲ့ ဂိမ်းများ — အွန်လိုင်းကနေ တိုက်ရိုက်ဆော့ပါ, ဒေါင်းစရာမလို, အကောင့်မလို<br>
+<p class="note">တစ်ယောက်တည်း ဆော့တဲ့ ဂိမ်းများ — အွန်လိုင်းကနေ တိုက်ရိုက်ဆော့ပါ, ဒေါင်းစရာမလို, အကောင့်မရှိလည်း ဆော့လို့ရသည်<br>
 လူဒိုက ဖုန်းနဲ့ ဆော့တာပါ — သူငယ်ချင်းနဲ့ အွန်လိုင်းဆော့တာ နောက်ဗားရှင်းမှ ပါမယ်</p>
 <script>
 (function () {
-  var TITLES = { popular: 'လူကြိုက်များ', 'new': 'အသစ်', together: 'အတူဆော့' };
-  var ORDER = ['popular', 'new', 'together'];
+  // Worker URL — အကောင့် server (Cloudflare Worker, Hiddify account,
+  // deployed 2026-12-03). ဗလာထားရင် အကောင့်စနစ်က မချိတ်ရသေးဘူးလို့
+  // အမှန်အတိုင်း ပြပြီး ဂိမ်းဆော့တာကို မထိခိုက်ပါ။
+  var WORKER_URL = 'https://parami-games-auth.ziyin4540.workers.dev';
+  var GENRES = [
+    { id: 'racing', name: 'ပြိုင်ကား' },
+    { id: 'puzzle', name: 'ပဟေဠိ' },
+    { id: 'action', name: 'ပစ်' },
+    { id: 'sports', name: 'အားကစား' },
+    { id: 'board', name: 'ဘုတ်ဂိမ်း' },
+    { id: 'strategy', name: 'ဗျူဟာ' }
+  ];
+  var GENRE_NAME = {};
+  GENRES.forEach(function (g) { GENRE_NAME[g.id] = g.name; });
+  var ALL_GAMES = [];
+  var FAVS = {};
+  var SCORES = {};
+  var CUR_GENRE = 'all';
   var loading = document.getElementById('loading');
   var errorBox = document.getElementById('error');
   var sectionsEl = document.getElementById('sections');
+  var chipsEl = document.getElementById('catchips');
+  var authbox = document.getElementById('authbox');
+  var loginbox = document.getElementById('loginbox');
+  var loginmsg = document.getElementById('loginmsg');
+  var notconn = document.getElementById('notconn');
 
-  function render(games) {
-    loading.style.display = 'none';
-    ORDER.forEach(function (sec) {
-      var list = games.filter(function (g) { return g.section === sec; });
-      if (!list.length) return;
+  function token() { try { return localStorage.getItem('parami-games-token') || ''; } catch (e) { return ''; } }
+  function me() { try { return localStorage.getItem('parami-games-user') || ''; } catch (e) { return ''; } }
+  function setSession(t, u) {
+    try {
+      if (t) { localStorage.setItem('parami-games-token', t); localStorage.setItem('parami-games-user', u); }
+      else { localStorage.removeItem('parami-games-token'); localStorage.removeItem('parami-games-user'); }
+    } catch (e) {}
+  }
+  function api(path, method, body) {
+    if (!WORKER_URL) return Promise.reject(new Error('no worker'));
+    var opt = { method: method || 'GET', headers: { 'Content-Type': 'application/json' } };
+    var tk = token();
+    if (tk) opt.headers['Authorization'] = 'Bearer ' + tk;
+    if (body) opt.body = JSON.stringify(body);
+    return fetch(WORKER_URL.replace(/\/$/, '') + path, opt).then(function (r) {
+      return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ('http ' + r.status)); return j; });
+    });
+  }
+  function showMsg(t, ok) {
+    loginmsg.textContent = t || '';
+    loginmsg.className = ok ? 'ok' : '';
+    if (ok) loginmsg.classList.add('ok');
+  }
+  function renderAuth() {
+    var u = me();
+    authbox.innerHTML = '';
+    if (u) {
+      var who = document.createElement('div');
+      who.className = 'who';
+      who.textContent = u;
+      var out = document.createElement('button');
+      out.className = 'btn ghost';
+      out.textContent = 'ထွက်မည်';
+      out.onclick = function () {
+        if (WORKER_URL) { api('/logout', 'POST', {}).catch(function () {}); }
+        setSession('', '');
+        FAVS = {}; SCORES = {};
+        renderAuth();
+        renderSections();
+      };
+      authbox.appendChild(who);
+      authbox.appendChild(out);
+    } else {
+      var b = document.createElement('button');
+      b.className = 'btn';
+      b.textContent = 'အကောင့်ဝင်မည်';
+      b.onclick = function () {
+        loginbox.style.display = loginbox.style.display === 'block' ? 'none' : 'block';
+        showMsg('');
+        notconn.style.display = WORKER_URL ? 'none' : 'block';
+        document.getElementById('btnLogin').disabled = !WORKER_URL;
+        document.getElementById('btnRegister').disabled = !WORKER_URL;
+      };
+      authbox.appendChild(b);
+    }
+  }
+  function renderChips() {
+    chipsEl.innerHTML = '';
+    var all = [{ id: 'all', name: 'အားလုံး' }].concat(GENRES);
+    all.forEach(function (g) {
+      var c = document.createElement('button');
+      c.className = 'chip' + (CUR_GENRE === g.id ? ' on' : '');
+      c.textContent = g.name;
+      c.onclick = function () { CUR_GENRE = g.id; renderChips(); renderSections(); };
+      chipsEl.appendChild(c);
+    });
+  }
+  function renderSections() {
+    sectionsEl.innerHTML = '';
+    var list = CUR_GENRE === 'all' ? GENRES : GENRES.filter(function (g) { return g.id === CUR_GENRE; });
+    list.forEach(function (genre) {
+      var games = ALL_GAMES.filter(function (g) { return g.genre === genre.id; });
+      if (!games.length) return;
       var secDiv = document.createElement('div');
-      secDiv.className = 'section sec-' + sec;
+      secDiv.className = 'section sec-' + genre.id;
       var title = document.createElement('div');
       title.className = 'sec-title';
-      title.textContent = TITLES[sec];
+      title.textContent = GENRE_NAME[genre.id];
       secDiv.appendChild(title);
       var row = document.createElement('div');
       row.className = 'row';
-      list.forEach(function (g) {
+      games.forEach(function (g) {
+        var wrap = document.createElement('div');
+        wrap.className = 'tilewrap';
         var a = document.createElement('a');
         a.className = 'tile';
         a.href = g.file;
@@ -79,20 +215,94 @@
         var nm = document.createElement('div');
         nm.className = 'nm';
         nm.textContent = g.name;
+        var best = document.createElement('div');
+        best.className = 'best';
+        best.id = 'best-' + g.id;
+        if (me() && SCORES[g.id] != null) best.textContent = 'အကောင်းဆုံး: ' + SCORES[g.id];
         a.appendChild(img);
         a.appendChild(nm);
-        row.appendChild(a);
+        a.appendChild(best);
+        wrap.appendChild(a);
+        var star = document.createElement('button');
+        star.className = 'star' + (FAVS[g.id] ? ' fav' : '');
+        star.textContent = FAVS[g.id] ? '★' : '☆';
+        star.title = 'အကြိုက်ဆုံး';
+        star.onclick = function () {
+          if (!me() || !WORKER_URL) {
+            loginbox.style.display = 'block';
+            showMsg('အကြိုက်ဆုံး မှတ်ဖို့ အရင် အကောင့်ဝင်ပါ။');
+            notconn.style.display = WORKER_URL ? 'none' : 'block';
+            return;
+          }
+          var want = !FAVS[g.id];
+          api('/favorites', 'POST', { gameId: g.id, fav: want }).then(function () {
+            FAVS[g.id] = want;
+            star.className = 'star' + (want ? ' fav' : '');
+            star.textContent = want ? '★' : '☆';
+          }).catch(function (e) { showMsg('မရပါ: ' + e.message); });
+        };
+        wrap.appendChild(star);
+        row.appendChild(wrap);
       });
       secDiv.appendChild(row);
       sectionsEl.appendChild(secDiv);
     });
   }
+  function loadAccountData() {
+    if (!me() || !WORKER_URL) return;
+    api('/me', 'GET').then(function () {
+      return api('/favorites', 'GET');
+    }).then(function (j) {
+      (j.favorites || []).forEach(function (id) { FAVS[id] = true; });
+      return api('/scores', 'GET');
+    }).then(function (j) {
+      SCORES = j.scores || {};
+      renderSections();
+    }).catch(function () {
+      setSession('', '');
+      renderAuth();
+      renderSections();
+    });
+  }
+  function doAuth(kind) {
+    var u = document.getElementById('inUser').value.trim().toLowerCase();
+    var p = document.getElementById('inPass').value;
+    if (!WORKER_URL) { showMsg('အကောင့်စနစ် မချိတ်ရသေးပါ။'); return; }
+    if (!u || !p) { showMsg('Username နဲ့ Password ထည့်ပါ။'); return; }
+    showMsg('လုပ်နေသည်…');
+    api(kind === 'register' ? '/register' : '/login', 'POST', { username: u, password: p }).then(function (j) {
+      if (kind === 'register') {
+        showMsg('အကောင့် ဖွင့်ပြီးပြီ — အကောင့်ဝင်ပါ။', true);
+        return;
+      }
+      setSession(j.token, j.username);
+      showMsg('ဝင်ပြီးပြီ — မင်္ဂလာပါ, ' + j.username + '!', true);
+      loginbox.style.display = 'none';
+      renderAuth();
+      loadAccountData();
+    }).catch(function (e) {
+      var m = e.message;
+      if (m === 'username_taken') m = 'ဒီ Username က ယူပြီးသား ဖြစ်နေပါတယ်။';
+      else if (m === 'wrong_password') m = 'Password မှားနေပါတယ်။';
+      else if (m === 'user_not_found') m = 'ဒီ Username မရှိပါ — အရင် အကောင့်ဖွင့်ပါ။';
+      else if (m === 'bad_username') m = 'Username က အင်္ဂလိပ်စာ/ဂဏန်း/_ ပဲ, ၃–၂၀ လုံး။';
+      else if (m === 'bad_password') m = 'Password အနည်းဆုံး ၆ လုံး လိုပါတယ်။';
+      showMsg(m);
+    });
+  }
+  document.getElementById('btnLogin').onclick = function () { doAuth('login'); };
+  document.getElementById('btnRegister').onclick = function () { doAuth('register'); };
 
+  renderAuth();
+  renderChips();
   fetch('games.json', { cache: 'no-store' })
     .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
     .then(function (j) {
       if (!j || !j.games || !j.games.length) throw new Error('empty list');
-      render(j.games);
+      ALL_GAMES = j.games;
+      loading.style.display = 'none';
+      renderSections();
+      loadAccountData();
     })
     .catch(function () {
       loading.style.display = 'none';
