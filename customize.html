@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>ကိုယ့် game ကိုယ်လုပ် — Parami Online Game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: sans-serif; background: linear-gradient(160deg, #5eead4 0%, #2dd4bf 55%, #67e8f9 100%);
+    color: #1a2e1a; min-height: 100vh; padding-bottom: 28px; }
+  .wrap { max-width: 420px; margin: 0 auto; padding: 0 14px; }
+  .topbar { background: #fff; margin-top: 14px; border-radius: 18px; padding: 12px 16px;
+    display: flex; align-items: center; gap: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+  .logo { width: 40px; height: 40px; border-radius: 12px; background: #14532d; color: #fff;
+    font-size: 24px; font-weight: bold; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .topbar .t1 { font-size: 19px; font-weight: bold; color: #14532d; }
+  .topbar .t2 { font-size: 12px; color: #4b5563; }
+  h2 { font-size: 17px; color: #14532d; margin: 18px 2px 8px; }
+  .card { background: #fff; border-radius: 18px; padding: 14px; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+  #pv { width: 100%; height: 260px; display: block; border-radius: 12px; background: #2a1a4a; touch-action: none; }
+  #pvnogl { display: none; font-size: 14px; color: #b91c1c; margin-top: 8px; text-align: center; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .sw { width: 44px; height: 44px; border-radius: 12px; border: 3px solid transparent;
+    cursor: pointer; padding: 0; box-shadow: 0 2px 5px rgba(0,0,0,.2); }
+  .sw.on { border-color: #14532d; }
+  .pill { font-size: 15px; font-weight: bold; background: #e2e8f0; color: #1e293b; border: 0;
+    border-radius: 999px; padding: 10px 18px; cursor: pointer; }
+  .pill.on { background: #14532d; color: #fff; }
+  .themecard { flex: 1; min-width: 0; border: 3px solid transparent; border-radius: 14px;
+    padding: 0; cursor: pointer; overflow: hidden; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,.15); }
+  .themecard.on { border-color: #14532d; }
+  .themecard .sw2 { height: 64px; }
+  .themecard .nm { font-size: 14px; font-weight: bold; padding: 8px 4px; color: #1e293b; }
+  .sw-sunset { background: linear-gradient(180deg, #1e1b4b 0%, #6d28d9 45%, #f97316 75%, #fbbf24 100%); }
+  .sw-night { background: linear-gradient(180deg, #020617 0%, #1e293b 55%, #475569 100%); }
+  .sw-day { background: linear-gradient(180deg, #38bdf8 0%, #bae6fd 70%, #fef9c3 100%); }
+  .btn { font-size: 16px; font-weight: bold; background: #14532d; color: #fff; border: 0;
+    border-radius: 12px; padding: 13px 20px; cursor: pointer; text-decoration: none; display: inline-block; text-align: center; }
+  .btn.blue { background: #0284c7; }
+  .btn.ghost { background: #e2e8f0; color: #1e293b; }
+  .btnrow { display: flex; gap: 10px; margin-top: 18px; }
+  .btnrow .btn { flex: 1; }
+  #playrow { margin-top: 12px; display: none; }
+  #playrow .btn { display: block; width: 100%; }
+  #msg { font-size: 15px; font-weight: bold; text-align: center; margin-top: 12px; min-height: 20px; }
+  #msg.ok { color: #15803d; }
+  #msg.err { color: #b91c1c; }
+  .note { text-align: center; color: #334155; font-size: 12px; margin: 16px 16px 0; line-height: 1.6; }
+  .back { display: block; margin: 14px 0 0; color: #14532d; font-size: 14px; text-align: center; }
+  #noapi { display: none; background: #fef3c7; color: #92400e; font-size: 14px;
+    border-radius: 12px; padding: 12px; margin-top: 14px; text-align: center; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="logo">G</div>
+    <div><div class="t1">ကိုယ့် game ကိုယ်လုပ်</div><div class="t2">အပြေးဂိမ်း — ကိုယ်စိတ်ကြိုက် ပြင်မည်</div></div>
+  </div>
+  <div id="noapi">စိတ်ကြိုက်ပြင်တာ ဖွင့်မရပါ — custom.js မရပါ။ စာမျက်နှာကို ပြန်ဖွင့်ပါ။</div>
+
+  <h2>အစမ်းမြင်ကွင်း</h2>
+  <div class="card">
+    <canvas id="pv" width="360" height="260"></canvas>
+    <div id="pvnogl">3D မြင်ကွင်း မရပါ — ရွေးတာတွေကို သိမ်းပြီး game ထဲမှာ ကြည့်ပါ</div>
+  </div>
+
+  <h2>Character</h2>
+  <div class="card">
+    <div class="row" id="charRow">
+      <button class="pill" data-char="boy">ကောင်လေး</button>
+      <button class="pill" data-char="girl">ကောင်မလေး</button>
+    </div>
+  </div>
+
+  <h2>အင်္ကျီအရောင်</h2>
+  <div class="card"><div class="row" id="shirtRow"></div></div>
+
+  <h2>ဘောင်းဘီအရောင်</h2>
+  <div class="card"><div class="row" id="pantsRow"></div></div>
+
+  <h2>ဦးထုပ်အရောင်</h2>
+  <div class="card"><div class="row" id="capRow"></div></div>
+
+  <h2>ဆံပင်အရောင်</h2>
+  <div class="card"><div class="row" id="hairRow"></div></div>
+
+  <h2>မြို့အပြင်အဆင်</h2>
+  <div class="card">
+    <div class="row" id="themeRow">
+      <button class="themecard" data-theme="sunset"><div class="sw2 sw-sunset"></div><div class="nm">နေဝင်ချိန်</div></button>
+      <button class="themecard" data-theme="night"><div class="sw2 sw-night"></div><div class="nm">ည</div></button>
+      <button class="themecard" data-theme="day"><div class="sw2 sw-day"></div><div class="nm">နေ့</div></button>
+    </div>
+  </div>
+
+  <h2>အမြန်နှုန်း</h2>
+  <div class="card">
+    <div class="row" id="speedRow">
+      <button class="pill" data-speed="slow">နှေး</button>
+      <button class="pill" data-speed="normal">ပုံမှန်</button>
+      <button class="pill" data-speed="fast">မြန်</button>
+    </div>
+  </div>
+
+  <h2>အတားအဆီး</h2>
+  <div class="card">
+    <div class="row" id="obsRow">
+      <button class="pill" data-obs="few">နည်း</button>
+      <button class="pill" data-obs="normal">ပုံမှန်</button>
+      <button class="pill" data-obs="many">များ</button>
+    </div>
+  </div>
+
+  <h2>အသံ</h2>
+  <div class="card">
+    <div class="row">
+      <button class="pill" id="soundBtn">ဖွင့်</button>
+    </div>
+  </div>
+
+  <div class="btnrow">
+    <button class="btn" id="saveBtn">သိမ်းမယ်</button>
+    <button class="btn ghost" id="resetBtn">မူလအတိုင်းပြန်ထား</button>
+  </div>
+  <div id="msg"></div>
+  <div id="playrow"><a class="btn blue" href="runner.html">game ဆော့မယ်</a></div>
+
+  <p class="note">ရွေးထားတာတွေက ဒီဖုန်းထဲမှာပဲ သိမ်းမယ် — အကောင့်ထဲ မသိမ်းပါ</p>
+  <a class="back" href="index.html">ဂိမ်းစာရင်းသို့ ပြန်သွားမည်</a>
+</div>
+<script src="lib/three.min.js"></script>
+<script src="lib/g3.js"></script>
+<script src="custom.js"></script>
+<script>
+(function () {
+  var API = window.PARAMI_CUSTOM_API || null;
+  var msg = document.getElementById('msg');
+  if (!API) {
+    document.getElementById('noapi').style.display = 'block';
+    return;
+  }
+  var state = API.load() || JSON.parse(JSON.stringify(API.DEFAULTS));
+  var THEMES = {
+    sunset: { bg: 0x2a1a4a, sky: ['#1e1b4b', '#6d28d9', '#f97316', '#fbbf24'], ground: 0x1c1033,
+              bcols: ['#7c3aed', '#db2777', '#f97316'] },
+    night: { bg: 0x0f172a, sky: ['#020617', '#1e293b', '#334155', '#475569'], ground: 0x0b1120,
+             bcols: ['#1e3a8a', '#312e81', '#4c1d95'] },
+    day: { bg: 0x87ceeb, sky: ['#38bdf8', '#7dd3fc', '#bae6fd', '#fef9c3'], ground: 0x166534,
+           bcols: ['#f472b6', '#fb923c', '#a78bfa'] }
+  };
+  function showMsg(t, ok) {
+    msg.textContent = t || '';
+    msg.className = ok ? 'ok' : (t ? 'err' : '');
+  }
+  function markOn(rowId, attr, val) {
+    var row = document.getElementById(rowId);
+    var els = row.querySelectorAll('[data-' + attr + ']');
+    for (var i = 0; i < els.length; i++) {
+      els[i].classList.toggle('on', els[i].getAttribute('data-' + attr) === val);
+    }
+  }
+  function renderUI() {
+    markOn('charRow', 'char', state.character);
+    markOn('themeRow', 'theme', state.theme);
+    markOn('speedRow', 'speed', state.speed);
+    markOn('obsRow', 'obs', state.obstacles);
+    var rows = { shirt: 'shirtRow', pants: 'pantsRow', cap: 'capRow', hair: 'hairRow' };
+    var k;
+    for (k in rows) {
+      var els = document.getElementById(rows[k]).querySelectorAll('.sw');
+      for (var i = 0; i < els.length; i++) {
+        els[i].classList.toggle('on', els[i].getAttribute('data-color') === state[k]);
+      }
+    }
+    var sb = document.getElementById('soundBtn');
+    sb.textContent = state.sound ? 'ဖွင့်' : 'ပိတ်';
+    sb.classList.toggle('on', !!state.sound);
+    document.getElementById('playrow').style.display = API.load() ? 'block' : 'none';
+  }
+  // swatch rows, built from the same palette custom.js + the runner use
+  (function buildSwatches() {
+    var rows = { shirt: 'shirtRow', pants: 'pantsRow', cap: 'capRow', hair: 'hairRow' };
+    var k;
+    for (k in rows) {
+      (function (key, rowId) {
+        var row = document.getElementById(rowId);
+        API.COLORS[key].forEach(function (c) {
+          var b = document.createElement('button');
+          b.className = 'sw';
+          b.style.background = c;
+          b.setAttribute('data-color', c);
+          b.setAttribute('aria-label', c);
+          b.onclick = function () { state[key] = c; showMsg(''); renderUI(); applyPreview(); };
+          row.appendChild(b);
+        });
+      })(k, rows[k]);
+    }
+  })();
+  function bindRow(rowId, attr, key) {
+    var row = document.getElementById(rowId);
+    var els = row.querySelectorAll('[data-' + attr + ']');
+    for (var i = 0; i < els.length; i++) {
+      (function (el) {
+        el.onclick = function () { state[key] = el.getAttribute('data-' + attr); showMsg(''); renderUI(); applyPreview(); };
+      })(els[i]);
+    }
+  }
+  bindRow('charRow', 'char', 'character');
+  bindRow('themeRow', 'theme', 'theme');
+  bindRow('speedRow', 'speed', 'speed');
+  bindRow('obsRow', 'obs', 'obstacles');
+  document.getElementById('soundBtn').onclick = function () {
+    state.sound = !state.sound; showMsg(''); renderUI();
+  };
+  document.getElementById('saveBtn').onclick = function () {
+    if (API.save(state)) {
+      showMsg('သိမ်းပြီးပြီ', true);
+      document.getElementById('playrow').style.display = 'block';
+    } else {
+      showMsg('မသိမ်းရပါ — ထပ်ကြိုးစားပါ');
+    }
+  };
+  document.getElementById('resetBtn').onclick = function () {
+    API.reset();
+    state = JSON.parse(JSON.stringify(API.DEFAULTS));
+    showMsg('မူလအတိုင်း ပြန်ထားပြီ', true);
+    renderUI(); applyPreview();
+  };
+
+  // ----- live 3D preview (small scene, same look as the runner) -----
+  var pv = { ready: false, mats: {}, legL: null, legR: null, armL: null, armR: null,
+             body: null, hairShort: null, hairLong: null, skyMat: null, groundMat: null,
+             bMats: [], scene: null, camera: null, renderer: null, t: 0 };
+  function skyTexture(stops) {
+    var c = document.createElement('canvas');
+    c.width = 8; c.height = 256;
+    var ctx = c.getContext('2d');
+    var g = ctx.createLinearGradient(0, 0, 0, 256);
+    for (var i = 0; i < stops.length; i++) g.addColorStop(i / (stops.length - 1), stops[i]);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 8, 256);
+    return new THREE.CanvasTexture(c);
+  }
+  function buildPreview() {
+    if (!window.G3 || typeof THREE === 'undefined') return;
+    try {
+      var cv = document.getElementById('pv');
+      pv.renderer = G3.renderer(cv);
+      if (!pv.renderer) { document.getElementById('pvnogl').style.display = 'block'; return; }
+      pv.scene = G3.sunsetScene(0x2a1a4a);
+      pv.camera = new THREE.PerspectiveCamera(50, 360 / 260, 0.1, 100);
+      pv.camera.position.set(0, 2.2, 6.5);
+      pv.camera.lookAt(0, 1.1, 0);
+      pv.skyMat = new THREE.MeshBasicMaterial({ map: skyTexture(THEMES.sunset.sky), fog: false });
+      var sky = new THREE.Mesh(new THREE.PlaneGeometry(60, 30), pv.skyMat);
+      sky.position.set(0, 8, -18);
+      pv.scene.add(sky);
+      pv.groundMat = new THREE.MeshLambertMaterial({ color: THEMES.sunset.ground });
+      var ground = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), pv.groundMat);
+      ground.rotation.x = -Math.PI / 2;
+      pv.scene.add(ground);
+      var i;
+      for (i = 0; i < 3; i++) {
+        var bm = new THREE.MeshLambertMaterial({ color: THEMES.sunset.bcols[i] });
+        pv.bMats.push(bm);
+        var b = new THREE.Mesh(new THREE.BoxGeometry(2.5, 4 + i * 1.5, 2), bm);
+        b.position.set(i === 0 ? -5 : (i === 1 ? 5 : -7), 2 + i * 0.75, -8 - i * 2);
+        pv.scene.add(b);
+      }
+      // character (same parts as the runner: sphere head, ellipsoid torso,
+      // cylinder limbs, cap + backpack)
+      var g = new THREE.Group();
+      var skin = new THREE.MeshLambertMaterial({ color: 0xfca5a5 });
+      pv.mats.skin = skin;
+      var legGeo = new THREE.CylinderGeometry(0.11, 0.13, 0.7, 10);
+      legGeo.translate(0, -0.35, 0);
+      pv.legL = new THREE.Mesh(legGeo, new THREE.MeshLambertMaterial({ color: 0x1e293b }));
+      pv.legL.position.set(-0.18, 0.72, 0);
+      pv.legR = new THREE.Mesh(legGeo, new THREE.MeshLambertMaterial({ color: 0x1e293b }));
+      pv.legR.position.set(0.18, 0.72, 0);
+      pv.pantsMats = [pv.legL.material, pv.legR.material];
+      g.add(pv.legL); g.add(pv.legR);
+      var torso = new THREE.Mesh(new THREE.SphereGeometry(0.5, 18, 14),
+        new THREE.MeshLambertMaterial({ color: 0xef4444 }));
+      torso.scale.set(0.85, 1.0, 0.62);
+      torso.position.set(0, 1.12, 0);
+      pv.mats.shirt = torso.material;
+      g.add(torso);
+      pv.body = new THREE.Group();
+      pv.body.add(g);
+      pv.scene.add(pv.body);
+      var armGeo = new THREE.CylinderGeometry(0.09, 0.1, 0.6, 10);
+      armGeo.translate(0, -0.3, 0);
+      pv.armL = new THREE.Mesh(armGeo, skin);
+      pv.armL.position.set(-0.46, 1.42, 0);
+      pv.armR = new THREE.Mesh(armGeo, skin);
+      pv.armR.position.set(0.46, 1.42, 0);
+      g.add(pv.armL); g.add(pv.armR);
+      var head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 18, 14), skin);
+      head.position.set(0, 1.78, 0);
+      g.add(head);
+      var hairMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+      pv.mats.hair = hairMat;
+      pv.hairShort = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 10), hairMat);
+      pv.hairShort.scale.set(1.02, 0.9, 1.02);
+      pv.hairShort.position.set(0, 1.82, 0.08);
+      g.add(pv.hairShort);
+      pv.hairLong = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 10), hairMat);
+      pv.hairLong.scale.set(1.0, 1.6, 0.65);
+      pv.hairLong.position.set(0, 1.5, 0.16);
+      g.add(pv.hairLong);
+      var crown = new THREE.Mesh(new THREE.SphereGeometry(0.34, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+        new THREE.MeshLambertMaterial({ color: 0x1e293b }));
+      crown.scale.set(1, 0.7, 1);
+      crown.position.set(0, 1.84, 0);
+      pv.mats.cap = crown.material;
+      g.add(crown);
+      var brim = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, 0.05, 16), pv.mats.cap);
+      brim.position.set(0, 1.8, -0.3);
+      brim.rotation.x = -0.12;
+      g.add(brim);
+      var pack = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 10),
+        new THREE.MeshLambertMaterial({ color: 0xf97316 }));
+      pack.scale.set(1.0, 1.2, 0.6);
+      pack.position.set(0, 1.15, 0.3);
+      g.add(pack);
+      pv.ready = true;
+      applyPreview();
+      (function tick() {
+        if (!pv.ready) return;
+        pv.t += 0.12;
+        var sw = Math.sin(pv.t);
+        pv.legL.rotation.x = sw * 0.7;
+        pv.legR.rotation.x = -sw * 0.7;
+        pv.armL.rotation.x = -sw * 0.6;
+        pv.armR.rotation.x = sw * 0.6;
+        pv.body.position.y = Math.abs(Math.sin(pv.t)) * 0.06;
+        try {
+          pv.renderer.setSize(cv.clientWidth || 360, cv.clientHeight || 260);
+          pv.renderer.render(pv.scene, pv.camera);
+        } catch (e) {}
+        requestAnimationFrame(tick);
+      })();
+    } catch (e) {
+      document.getElementById('pvnogl').style.display = 'block';
+    }
+  }
+  function applyPreview() {
+    if (!pv.ready) return;
+    pv.mats.shirt.color.setHex(API.hexNum(state.shirt));
+    for (var pi = 0; pi < pv.pantsMats.length; pi++) {
+      pv.pantsMats[pi].color.setHex(API.hexNum(state.pants));
+    }
+    pv.mats.cap.color.setHex(API.hexNum(state.cap));
+    pv.mats.hair.color.setHex(API.hexNum(state.hair));
+    pv.hairShort.visible = state.character !== 'girl';
+    pv.hairLong.visible = state.character === 'girl';
+    var th = THEMES[state.theme] || THEMES.sunset;
+    pv.scene.background = new THREE.Color(th.bg);
+    pv.skyMat.map = skyTexture(th.sky);
+    pv.skyMat.needsUpdate = true;
+    pv.groundMat.color.setHex(th.ground);
+    for (var i = 0; i < pv.bMats.length; i++) {
+      pv.bMats[i].color.setHex(API.hexNum(th.bcols[i % th.bcols.length]));
+    }
+  }
+  renderUI();
+  buildPreview();
+})();
+</script>
+</body>
+</html>
