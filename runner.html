@@ -56,6 +56,7 @@
   // ----- 3D setup (guarded: logic still runs without WebGL) -----
   var HAS3 = (typeof THREE !== 'undefined') && !!window.G3;
   var renderer = null, scene = null, camera = null;
+  var shadowMat = null, coinMat = null, coinRimMat = null;
   if (HAS3) {
     try {
       renderer = G3.renderer(cv);
@@ -63,6 +64,13 @@
       camera = new THREE.PerspectiveCamera(62, 360 / 600, 0.1, 140);
       camera.position.set(0, 4.1, 7.4);
       camera.lookAt(0, 1.1, -8);
+      // cool fill light so the camera side of rounded parts is not flat dark
+      var fill = new THREE.DirectionalLight(0x93c5fd, 0.35);
+      fill.position.set(-6, 8, 8);
+      scene.add(fill);
+      shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22 });
+      coinMat = new THREE.MeshLambertMaterial({ color: 0xfbbf24, emissive: 0x7c4a03 });
+      coinRimMat = new THREE.MeshLambertMaterial({ color: 0xfde68a, emissive: 0x92600a });
     } catch (e) { renderer = null; scene = null; camera = null; }
   }
   if (!renderer) document.getElementById('nogl').style.display = 'block';
@@ -72,6 +80,36 @@
   function geoBox(w, h, d) {
     var k = w + ',' + h + ',' + d;
     if (!geoCache[k]) geoCache[k] = new THREE.BoxGeometry(w, h, d);
+    return geoCache[k];
+  }
+  function geoSphere(r, w, h) {
+    var k = 's' + r + ',' + w + ',' + h;
+    if (!geoCache[k]) geoCache[k] = new THREE.SphereGeometry(r, w, h);
+    return geoCache[k];
+  }
+  function geoCyl(rt, rb, h, seg) {
+    var k = 'c' + rt + ',' + rb + ',' + h + ',' + seg;
+    if (!geoCache[k]) geoCache[k] = new THREE.CylinderGeometry(rt, rb, h, seg);
+    return geoCache[k];
+  }
+  function geoCone(r, h, seg) {
+    var k = 'k' + r + ',' + h + ',' + seg;
+    if (!geoCache[k]) geoCache[k] = new THREE.ConeGeometry(r, h, seg);
+    return geoCache[k];
+  }
+  function geoTorus(r, t, rs, ts) {
+    var k = 't' + r + ',' + t + ',' + rs + ',' + ts;
+    if (!geoCache[k]) geoCache[k] = new THREE.TorusGeometry(r, t, rs, ts);
+    return geoCache[k];
+  }
+  function geoCircle(r, seg) {
+    var k = 'o' + r + ',' + seg;
+    if (!geoCache[k]) geoCache[k] = new THREE.CircleGeometry(r, seg);
+    return geoCache[k];
+  }
+  function geoPlane(w, h) {
+    var k = 'p' + w + ',' + h;
+    if (!geoCache[k]) geoCache[k] = new THREE.PlaneGeometry(w, h);
     return geoCache[k];
   }
   function mat(color) {
@@ -90,6 +128,95 @@
     return m;
   }
 
+  // ----- Canvas-generated textures (original art, drawn on the site) -----
+  function makeCanvas(w, h) {
+    var c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    return c;
+  }
+  function canvasTexture(c) {
+    return new THREE.CanvasTexture(c);
+  }
+  // gradient sunset sky: deep purple top -> orange horizon
+  function skyTexture() {
+    var c = makeCanvas(8, 256);
+    var ctx = c.getContext('2d');
+    var g = ctx.createLinearGradient(0, 0, 0, 256);
+    g.addColorStop(0, '#1e1b4b');
+    g.addColorStop(0.45, '#6d28d9');
+    g.addColorStop(0.75, '#f97316');
+    g.addColorStop(1, '#fbbf24');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 8, 256);
+    return canvasTexture(c);
+  }
+  // building facade with a lit-window grid
+  function buildingTexture(base) {
+    var c = makeCanvas(128, 256);
+    var ctx = c.getContext('2d');
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, 128, 256);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.fillRect(0, 0, 128, 10);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(0, 232, 128, 24);
+    for (var r = 0; r < 9; r++) {
+      for (var col = 0; col < 4; col++) {
+        var lit = Math.random() < 0.55;
+        ctx.fillStyle = lit ? (Math.random() < 0.7 ? '#ffd166' : '#fff7cc') : '#241640';
+        ctx.fillRect(10 + col * 30, 16 + r * 24, 20, 15);
+      }
+    }
+    return canvasTexture(c);
+  }
+  // red/white diagonal stripes (hurdle bar)
+  function stripeTexture() {
+    var c = makeCanvas(64, 64);
+    var ctx = c.getContext('2d');
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(0, 0, 64, 64);
+    ctx.fillStyle = '#f8fafc';
+    ctx.save();
+    ctx.translate(32, 32);
+    ctx.rotate(Math.PI / 4);
+    for (var i = -3; i <= 3; i++) ctx.fillRect(i * 18 - 6, -48, 12, 96);
+    ctx.restore();
+    var t = canvasTexture(c);
+    t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(3, 1);
+    return t;
+  }
+  // yellow/black chevrons (overhead gantry panel)
+  function chevronTexture() {
+    var c = makeCanvas(128, 128);
+    var ctx = c.getContext('2d');
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.strokeStyle = '#111827';
+    ctx.lineWidth = 14;
+    for (var i = 0; i < 3; i++) {
+      var y = 14 + i * 40;
+      ctx.beginPath();
+      ctx.moveTo(12, y);
+      ctx.lineTo(64, y + 26);
+      ctx.lineTo(116, y);
+      ctx.stroke();
+    }
+    return canvasTexture(c);
+  }
+  var stripeTex = null, chevronTex = null;
+
+  // Flat dark ellipse on the ground under an obstacle (cheap blob shadow —
+  // no shadow maps, his phone is a Helio G99).
+  function addShadow(group, sx, sz) {
+    if (!scene) return;
+    var sh = new THREE.Mesh(geoCircle(1, 16), shadowMat);
+    sh.rotation.x = -Math.PI / 2;
+    sh.scale.set(sx, sz, 1);
+    sh.position.y = 0.06;
+    group.add(sh);
+  }
+
   // ----- World constants (plain numbers, no THREE helpers in logic) -----
   var LANES = [-2.2, 0, 2.2];
   var SPAWN_Z = -58, KILL_Z = 7;
@@ -102,12 +229,15 @@
   var obs, coinList, buildings, palms, sleepers, clouds, sunMesh;
   var spawnIn, coinIn, dist, running, raf, now, runPhase;
   var playerGroup, bodyGroup, legL, legR, armL, armR;
+  var playerShadow, playerShadowMat;
 
   function speed3d() { return speed * 0.028; }
 
   // ----- Environment -----
   function buildWorld() {
     if (!scene) return;
+    if (!stripeTex) stripeTex = stripeTexture();
+    if (!chevronTex) chevronTex = chevronTexture();
     var ground = box(60, 0.1, 100, 0x1c1033);
     if (ground) ground.position.set(0, -0.12, -25);
     var track = box(8.4, 0.1, 100, 0x43307a);
@@ -122,43 +252,76 @@
     if (r1) r1.position.set(-3.6, 0.02, -25);
     var r2 = box(0.12, 0.08, 100, 0x94a3b8);
     if (r2) r2.position.set(3.6, 0.02, -25);
-    // warm sun low on the horizon
-    sunMesh = null;
-    if (scene) {
-      sunMesh = new THREE.Mesh(new THREE.SphereGeometry(6, 20, 16), matBasic(0xffb347));
-      sunMesh.position.set(-13, 12, -62);
-      scene.add(sunMesh);
-    }
-    // buildings (neon sunset city, both sides)
-    var bColors = [0x7c3aed, 0xdb2777, 0xf97316, 0x6d28d9, 0xbe185d, 0x9333ea];
+    // gradient sunset sky (fog off so the gradient stays vivid)
+    var sky = new THREE.Mesh(geoPlane(220, 90),
+      new THREE.MeshBasicMaterial({ map: skyTexture(), fog: false }));
+    sky.position.set(0, 22, -78);
+    scene.add(sky);
+    // warm sun low on the horizon + glow halo
+    sunMesh = new THREE.Mesh(geoSphere(6, 20, 16),
+      new THREE.MeshBasicMaterial({ color: 0xffb347, fog: false }));
+    sunMesh.position.set(-13, 12, -62);
+    scene.add(sunMesh);
+    var halo = new THREE.Mesh(geoSphere(8.5, 20, 16),
+      new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.22, fog: false }));
+    halo.position.set(-13, 12, -62);
+    scene.add(halo);
+    // buildings (neon sunset city, both sides) with lit-window textures
+    var bColors = ['#7c3aed', '#db2777', '#f97316', '#6d28d9', '#be185d', '#9333ea'];
+    var bMats = [];
+    var bi;
+    for (bi = 0; bi < 3; bi++) bMats.push(new THREE.MeshLambertMaterial({ map: buildingTexture(bColors[bi * 2]) }));
     buildings = [];
     for (var i = 0; i < 16; i++) {
       var side = (i % 2 === 0) ? -1 : 1;
       var w = 2.5 + Math.random() * 2.5, h = 4 + Math.random() * 10, d = 2.5 + Math.random() * 2;
-      var b = box(1, 1, 1, bColors[Math.floor(Math.random() * bColors.length)]);
-      if (!b) break;
+      var b = new THREE.Mesh(geoBox(1, 1, 1), bMats[i % 3]);
+      scene.add(b);
       b.scale.set(w, h, d);
       b.position.set(side * (6.5 + Math.random() * 4.5), h / 2 - 0.1, -62 + i * 4.4 + Math.random() * 2);
-      buildings.push({ mesh: b, w: w, h: h, side: side });
+      var rec = { mesh: b, w: w, h: h, side: side, ant: null, tip: null };
+      // rooftop antenna on every third building (scrolls with the building)
+      if (i % 3 === 0) {
+        var ant = new THREE.Mesh(geoCyl(0.03, 0.03, 1.4, 5), mat(0x1f2937));
+        ant.position.set(b.position.x, h + 0.6, b.position.z);
+        scene.add(ant);
+        var tip = new THREE.Mesh(geoSphere(0.07, 8, 6), matBasic(0xef4444));
+        tip.position.set(b.position.x, h + 1.3, b.position.z);
+        scene.add(tip);
+        rec.ant = ant; rec.tip = tip;
+      }
+      buildings.push(rec);
     }
-    // palm trees
+    // palm trees: fuller crown (6 drooping fronds + 3 upper fronds + coconuts)
     palms = [];
-    for (var p = 0; p < 8; p++) {
+    for (var p = 0; p < 7; p++) {
       var side2 = (p % 2 === 0) ? -1 : 1;
       var palm = new THREE.Group();
-      var trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 2.4, 6), mat(0x92400e));
+      var trunk = new THREE.Mesh(geoCyl(0.09, 0.15, 2.4, 7), mat(0x92400e));
       trunk.position.y = 1.2;
       palm.add(trunk);
-      for (var lf = 0; lf < 5; lf++) {
-        var leaf = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.6, 4), mat(0x16a34a));
-        leaf.position.y = 2.6;
-        leaf.rotation.z = 1.1;
-        leaf.rotation.y = lf * 1.256;
-        leaf.position.x = Math.cos(lf * 1.256) * 0.5;
-        leaf.position.z = Math.sin(lf * 1.256) * 0.5;
+      for (var lf = 0; lf < 6; lf++) {
+        var ang = lf * 1.047 + 0.3;
+        var leaf = new THREE.Mesh(geoCone(0.24, 1.9, 4), mat(0x16a34a));
+        leaf.position.set(Math.cos(ang) * 0.5, 2.55, Math.sin(ang) * 0.5);
+        leaf.rotation.z = 1.5;
+        leaf.rotation.y = ang;
         palm.add(leaf);
       }
-      palm.position.set(side2 * 5.1, 0, -58 + p * 8.5 + Math.random() * 3);
+      for (var uf = 0; uf < 3; uf++) {
+        var ang2 = uf * 2.094 + 0.9;
+        var up = new THREE.Mesh(geoCone(0.2, 1.2, 4), mat(0x22c55e));
+        up.position.set(Math.cos(ang2) * 0.3, 2.75, Math.sin(ang2) * 0.3);
+        up.rotation.z = 0.9;
+        up.rotation.y = ang2;
+        palm.add(up);
+      }
+      for (var nt = 0; nt < 2; nt++) {
+        var nut = new THREE.Mesh(geoSphere(0.13, 8, 6), mat(0x78350f));
+        nut.position.set(nt === 0 ? 0.22 : -0.2, 2.35, nt === 0 ? 0.1 : -0.12);
+        palm.add(nut);
+      }
+      palm.position.set(side2 * 5.1, 0, -58 + p * 10 + Math.random() * 3);
       scene.add(palm);
       palms.push({ g: palm, side: side2 });
     }
@@ -175,7 +338,8 @@
     for (var c = 0; c < 5; c++) {
       var cl = null;
       if (scene) {
-        cl = new THREE.Mesh(new THREE.SphereGeometry(2.2, 10, 8), matBasic(0xf5d0fe));
+        cl = new THREE.Mesh(geoSphere(2.2, 10, 8),
+          new THREE.MeshBasicMaterial({ color: 0xf5d0fe, fog: false }));
         cl.scale.set(1.8, 0.45, 1);
         cl.position.set(-16 + Math.random() * 32, 13 + Math.random() * 7, -45 - Math.random() * 15);
         scene.add(cl);
@@ -189,36 +353,72 @@
     playerGroup = new THREE.Group();
     bodyGroup = new THREE.Group();
     playerGroup.add(bodyGroup);
-    // legs (pivot at hip: geometry translated so origin is at top)
-    var legGeo = new THREE.BoxGeometry(0.22, 0.7, 0.22);
+    // legs: rounded cylinders, pivot at hip; shoes are rounded, pointing forward
+    var legGeo = new THREE.CylinderGeometry(0.11, 0.13, 0.7, 10);
     legGeo.translate(0, -0.35, 0);
+    var shoeGeo = new THREE.SphereGeometry(0.13, 10, 8);
     legL = new THREE.Mesh(legGeo, mat(0x1e293b));
     legL.position.set(-0.18, 0.72, 0);
+    var shoeL = new THREE.Mesh(shoeGeo, mat(0xf8fafc));
+    shoeL.scale.set(1.1, 0.7, 1.9);
+    shoeL.position.set(0, -0.7, -0.08);
+    legL.add(shoeL);
     legR = new THREE.Mesh(legGeo, mat(0x1e293b));
     legR.position.set(0.18, 0.72, 0);
+    var shoeR = new THREE.Mesh(shoeGeo, mat(0xf8fafc));
+    shoeR.scale.set(1.1, 0.7, 1.9);
+    shoeR.position.set(0, -0.7, -0.08);
+    legR.add(shoeR);
     bodyGroup.add(legL); bodyGroup.add(legR);
-    // torso (red top)
-    var torso = new THREE.Mesh(geoBox(0.7, 0.8, 0.4), mat(0xef4444));
+    // torso: rounded ellipsoid (red top), never a box
+    var torso = new THREE.Mesh(new THREE.SphereGeometry(0.5, 18, 14), mat(0xef4444));
+    torso.scale.set(0.85, 1.0, 0.62);
     torso.position.set(0, 1.12, 0);
     bodyGroup.add(torso);
-    // arms (pivot at shoulder)
-    var armGeo = new THREE.BoxGeometry(0.18, 0.6, 0.18);
+    // backpack: rounded, on the back (camera side) — shows which way he faces
+    var pack = new THREE.Mesh(geoSphere(0.3, 14, 10), mat(0xf97316));
+    pack.scale.set(1.0, 1.2, 0.6);
+    pack.position.set(0, 1.15, 0.3);
+    bodyGroup.add(pack);
+    // arms: rounded cylinders, pivot at shoulder; hands are small spheres
+    var armGeo = new THREE.CylinderGeometry(0.09, 0.1, 0.6, 10);
     armGeo.translate(0, -0.3, 0);
+    var handGeo = new THREE.SphereGeometry(0.11, 10, 8);
     armL = new THREE.Mesh(armGeo, mat(0xfca5a5));
     armL.position.set(-0.46, 1.42, 0);
+    var handL = new THREE.Mesh(handGeo, mat(0xfca5a5));
+    handL.position.set(0, -0.62, 0);
+    armL.add(handL);
     armR = new THREE.Mesh(armGeo, mat(0xfca5a5));
     armR.position.set(0.46, 1.42, 0);
+    var handR = new THREE.Mesh(handGeo, mat(0xfca5a5));
+    handR.position.set(0, -0.62, 0);
+    armR.add(handR);
     bodyGroup.add(armL); bodyGroup.add(armR);
-    // head + cap
-    var head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), mat(0xfca5a5));
+    // head: rounded sphere; blonde hair peeking out at the back; cap crown
+    // (half sphere) + brim at the front, so the face direction is clear
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 18, 14), mat(0xfca5a5));
     head.position.set(0, 1.78, 0);
     bodyGroup.add(head);
-    var cap = new THREE.Mesh(geoBox(0.52, 0.14, 0.52), mat(0x1e293b));
-    cap.position.set(0, 2.02, 0);
-    bodyGroup.add(cap);
-    var brim = new THREE.Mesh(geoBox(0.5, 0.06, 0.24), mat(0x1e293b));
-    brim.position.set(0, 1.96, 0.34);
+    var hair = new THREE.Mesh(geoSphere(0.3, 14, 10), mat(0xfacc15));
+    hair.scale.set(1.02, 0.9, 1.02);
+    hair.position.set(0, 1.82, 0.08);
+    bodyGroup.add(hair);
+    var crown = new THREE.Mesh(new THREE.SphereGeometry(0.34, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat(0x1e293b));
+    crown.scale.set(1, 0.7, 1);
+    crown.position.set(0, 1.84, 0);
+    bodyGroup.add(crown);
+    var brim = new THREE.Mesh(geoCyl(0.3, 0.34, 0.05, 16), mat(0x1e293b));
+    brim.position.set(0, 1.8, -0.3);
+    brim.rotation.x = -0.12;
     bodyGroup.add(brim);
+    // blob shadow on the ground under the player (cheap, no shadow maps)
+    playerShadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28 });
+    playerShadow = new THREE.Mesh(geoCircle(1, 16), playerShadowMat);
+    playerShadow.rotation.x = -Math.PI / 2;
+    playerShadow.scale.set(0.5, 0.7, 1);
+    playerShadow.position.set(0, 0.06, 0);
+    scene.add(playerShadow);
     playerGroup.position.set(0, 0, 0);
     scene.add(playerGroup);
   }
@@ -228,45 +428,102 @@
     if (!scene) return null;
     var g = new THREE.Group();
     if (type === 'low') {
-      var bar = new THREE.Mesh(geoBox(1.1, LOW_H, 0.5), mat(0xdc2626));
-      bar.position.y = LOW_H / 2;
+      // striped hurdle: red/white bar on two round posts
+      var postL = new THREE.Mesh(geoCyl(0.09, 0.09, 0.9, 8), mat(0x334155));
+      postL.position.set(-0.55, 0.45, 0);
+      g.add(postL);
+      var postR = new THREE.Mesh(geoCyl(0.09, 0.09, 0.9, 8), mat(0x334155));
+      postR.position.set(0.55, 0.45, 0);
+      g.add(postR);
+      var bar = new THREE.Mesh(geoCyl(0.16, 0.16, 1.3, 12),
+        new THREE.MeshLambertMaterial({ map: stripeTex }));
+      bar.rotation.z = Math.PI / 2;
+      bar.position.y = 0.82;
       g.add(bar);
-      var stripe = new THREE.Mesh(geoBox(1.14, 0.14, 0.54), matBasic(0xfacc15));
-      stripe.position.y = LOW_H - 0.1;
-      g.add(stripe);
+      addShadow(g, 0.85, 0.6);
     } else if (type === 'high') {
-      var panel = new THREE.Mesh(geoBox(1.6, 2.2, 0.4), mat(0x7c3aed));
+      // overhead gantry: round posts + chevron panel + sign
+      var gPostL = new THREE.Mesh(geoCyl(0.12, 0.12, 3.2, 8), mat(0x4c1d95));
+      gPostL.position.set(-0.95, 1.6, 0);
+      g.add(gPostL);
+      var gPostR = new THREE.Mesh(geoCyl(0.12, 0.12, 3.2, 8), mat(0x4c1d95));
+      gPostR.position.set(0.95, 1.6, 0);
+      g.add(gPostR);
+      var panel = new THREE.Mesh(geoBox(1.6, 2.2, 0.4),
+        new THREE.MeshLambertMaterial({ map: chevronTex }));
       panel.position.y = OVER_CLEAR + 1.1;
       g.add(panel);
       var sign = new THREE.Mesh(geoBox(1.2, 0.3, 0.44), matBasic(0xfacc15));
       sign.position.y = OVER_CLEAR + 0.35;
       g.add(sign);
-      var postL = new THREE.Mesh(geoBox(0.12, 3.2, 0.12), mat(0x4c1d95));
-      postL.position.set(-0.95, 1.6, 0);
-      g.add(postL);
-      var postR = new THREE.Mesh(geoBox(0.12, 3.2, 0.12), mat(0x4c1d95));
-      postR.position.set(0.95, 1.6, 0);
-      g.add(postR);
     } else if (type === 'train') {
+      // detailed train: rounded roof + nose, side windows, windshield,
+      // headlights, stripe, wheels
       var body = new THREE.Mesh(geoBox(1.9, TRAIN_H, 9), mat(0x0ea5e9));
       body.position.y = TRAIN_H / 2;
       g.add(body);
-      var roof = new THREE.Mesh(geoBox(1.7, 0.25, 8.6), mat(0x075985));
-      roof.position.y = TRAIN_H + 0.1;
+      var roof = new THREE.Mesh(geoCyl(0.95, 0.95, 8.6, 14), mat(0x075985));
+      roof.rotation.x = Math.PI / 2;
+      roof.scale.set(1, 1, 0.5);
+      roof.position.y = TRAIN_H;
       g.add(roof);
-      var winL = new THREE.Mesh(geoBox(0.06, 0.5, 8.2), matBasic(0xfde68a));
-      winL.position.set(-0.96, 1.35, 0);
-      g.add(winL);
-      var winR = new THREE.Mesh(geoBox(0.06, 0.5, 8.2), matBasic(0xfde68a));
-      winR.position.set(0.96, 1.35, 0);
-      g.add(winR);
-    } else { // block crate
-      var crate = new THREE.Mesh(geoBox(1.0, BLOCK_H, 1.0), mat(0x92400e));
-      crate.position.y = BLOCK_H / 2;
-      g.add(crate);
-      var lid = new THREE.Mesh(geoBox(1.04, 0.14, 1.04), mat(0x78350f));
-      lid.position.y = BLOCK_H - 0.07;
+      var nose = new THREE.Mesh(geoSphere(0.95, 16, 12), mat(0x0284c7));
+      nose.scale.set(1, 1, 0.5);
+      nose.position.set(0, 1.0, 4.3);
+      g.add(nose);
+      var windshield = new THREE.Mesh(geoPlane(1.25, 0.5), matBasic(0x0f172a));
+      windshield.position.set(0, 1.45, 4.78);
+      windshield.rotation.x = -0.15;
+      g.add(windshield);
+      var headlightL = new THREE.Mesh(geoSphere(0.12, 10, 8), matBasic(0xfff7cc));
+      headlightL.position.set(-0.55, 0.5, 4.75);
+      g.add(headlightL);
+      var headlightR = new THREE.Mesh(geoSphere(0.12, 10, 8), matBasic(0xfff7cc));
+      headlightR.position.set(0.55, 0.5, 4.75);
+      g.add(headlightR);
+      // side windows: 4 lit panes per side
+      var wz;
+      for (wz = 0; wz < 4; wz++) {
+        var zpos = -3.0 + wz * 2.0;
+        var winL = new THREE.Mesh(geoPlane(0.85, 0.5), matBasic(0xfde68a));
+        winL.position.set(-0.96, 1.35, zpos);
+        winL.rotation.y = -Math.PI / 2;
+        g.add(winL);
+        var winR = new THREE.Mesh(geoPlane(0.85, 0.5), matBasic(0xfde68a));
+        winR.position.set(0.96, 1.35, zpos);
+        winR.rotation.y = Math.PI / 2;
+        g.add(winR);
+      }
+      var stripe = new THREE.Mesh(geoBox(1.94, 0.2, 8.8), mat(0xf97316));
+      stripe.position.y = 0.8;
+      g.add(stripe);
+      // wheels
+      var wx, wz2;
+      for (wx = 0; wx < 2; wx++) {
+        for (wz2 = 0; wz2 < 2; wz2++) {
+          var wheel = new THREE.Mesh(geoCyl(0.26, 0.26, 0.12, 10), mat(0x1f2937));
+          wheel.rotation.z = Math.PI / 2;
+          wheel.position.set(wx === 0 ? -0.98 : 0.98, 0.26, wz2 === 0 ? -3 : 3);
+          g.add(wheel);
+        }
+      }
+      addShadow(g, 1.15, 5.0);
+    } else { // barrel crate: round body + metal bands, not a box
+      var barrel = new THREE.Mesh(geoCyl(0.55, 0.55, BLOCK_H, 14), mat(0x92400e));
+      barrel.position.y = BLOCK_H / 2;
+      g.add(barrel);
+      var band1 = new THREE.Mesh(geoTorus(0.56, 0.05, 8, 18), mat(0x451a03));
+      band1.rotation.x = Math.PI / 2;
+      band1.position.y = 0.35;
+      g.add(band1);
+      var band2 = new THREE.Mesh(geoTorus(0.56, 0.05, 8, 18), mat(0x451a03));
+      band2.rotation.x = Math.PI / 2;
+      band2.position.y = 0.95;
+      g.add(band2);
+      var lid = new THREE.Mesh(geoCyl(0.5, 0.5, 0.08, 14), mat(0x78350f));
+      lid.position.y = BLOCK_H - 0.04;
       g.add(lid);
+      addShadow(g, 0.75, 0.6);
     }
     g.position.set(LANES[laneIdx], 0, SPAWN_Z);
     scene.add(g);
@@ -299,9 +556,12 @@
       var g = null;
       if (scene) {
         g = new THREE.Group();
-        var coin = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.09, 18), matBasic(0xfacc15));
-        coin.rotation.x = Math.PI / 2;
-        g.add(coin);
+        // gold coin with a shining rim — spins as it approaches
+        var disc = new THREE.Mesh(geoCyl(0.36, 0.36, 0.09, 18), coinMat);
+        disc.rotation.x = Math.PI / 2;
+        g.add(disc);
+        var rim = new THREE.Mesh(geoTorus(0.36, 0.045, 8, 20), coinRimMat);
+        g.add(rim);
         g.position.set(LANES[li], cy, SPAWN_Z - i * 1.7);
         scene.add(g);
       }
@@ -336,6 +596,7 @@
     coinsEl.textContent = '0'; scoreEl.textContent = '0';
     over.style.display = 'none';
     if (playerGroup) { playerGroup.position.set(0, 0, 0); playerGroup.rotation.x = 0; playerGroup.rotation.y = 0; playerGroup.rotation.z = 0; }
+    if (playerShadow) { playerShadow.position.set(0, 0.06, 0); playerShadow.scale.set(0.5, 0.7, 1); playerShadowMat.opacity = 0.28; }
     loop();
   }
 
@@ -380,6 +641,10 @@
         b = buildings[i];
         b.mesh.position.z += dz;
         if (b.mesh.position.z > 10) { b.mesh.position.z -= 72; }
+        if (b.ant) {
+          b.ant.position.z = b.mesh.position.z;
+          if (b.tip) b.tip.position.z = b.mesh.position.z;
+        }
       }
       for (i = 0; i < palms.length; i++) {
         p = palms[i];
@@ -445,10 +710,17 @@
           armL.rotation.x = -2.4; armR.rotation.x = -2.4;
         } else {
           bodyGroup.rotation.x = 0;
-          bodyGroup.position.y = 0;
+          bodyGroup.position.y = Math.abs(Math.sin(runPhase)) * 0.06;
           var sw = Math.sin(runPhase);
           legL.rotation.x = sw * 0.7; legR.rotation.x = -sw * 0.7;
           armL.rotation.x = -sw * 0.6; armR.rotation.x = sw * 0.6;
+        }
+        // blob shadow follows the player, shrinks + fades as he jumps
+        if (playerShadow) {
+          playerShadow.position.x = laneX;
+          var sh = Math.max(0.4, 1 - playerY * 0.22);
+          playerShadow.scale.set(0.5 * sh, 0.7 * sh, 1);
+          playerShadowMat.opacity = 0.28 * sh;
         }
         // camera follows the player
         if (camera) {

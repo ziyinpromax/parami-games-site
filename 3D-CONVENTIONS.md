@@ -64,3 +64,18 @@ Never a CDN at runtime, never 12 copies. A tiny shared helper lives in
   neon accents. Smooth low-poly, never blocky/pixel style, never flat
   2D sprites on boxes pretending to be 3D.
 - Portrait-friendly, 2400x1080 friendly, touch-first.
+
+## Runner visual rebuild (2026-12-03 — user rejected the boxy look)
+
+- The runner is the visual proof: smooth rounded character (sphere head/
+  ellipsoid torso, cylinder limbs, cap + backpack, clear face direction),
+  detailed trains (rounded roof + nose, side windows, windshield,
+  headlights, stripe, wheels), buildings with canvas-generated lit-window
+  textures, gradient sunset sky plane, fuller palms, spinning gold coins
+  with a shining rim.
+- Shadows are cheap blob shadows (flat dark ellipses on the ground, one
+  under the player that shrinks/fades on jump, one under each low/barrel/
+  train obstacle) — NO shadow maps, the phone is a Helio G99.
+- Canvas textures are drawn on the site (original art): sky gradient,
+  building windows, hurdle stripes, gantry chevrons. The gameplay
+  (constants, collision, hooks, best key) is untouched by a visual rebuild.
