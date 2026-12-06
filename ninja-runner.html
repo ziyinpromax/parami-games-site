@@ -1,0 +1,1295 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>နင်ဂျာ အပြေး — Parami Online Game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: sans-serif; background: #06231d; color: #fff; text-align: center;
+    min-height: 100vh; display: flex; flex-direction: column; align-items: center; }
+  h1 { font-size: 20px; margin: 10px 0 2px; }
+  .bar { display: flex; gap: 18px; font-size: 15px; margin: 6px 0; }
+  .bar b { color: #facc15; }
+  #wrap { position: relative; width: 100%; max-width: 420px; }
+  canvas { width: 100%; display: block; touch-action: none; background: #0b1f16; border-radius: 8px; }
+  .hint { font-size: 13px; color: #6ee7b7; margin: 8px 0; }
+  .overlay { position: absolute; left: 0; right: 0; top: 34%; background: rgba(0,0,0,.8);
+    padding: 20px; border-radius: 12px; margin: 0 20px; display: none; }
+  .overlay h2 { font-size: 22px; margin-bottom: 6px; }
+  .overlay p { font-size: 15px; margin-bottom: 14px; color: #e2e8f0; }
+  button { font-size: 17px; font-weight: bold; background: #0284c7; color: #fff; border: 0;
+    border-radius: 10px; padding: 12px 26px; cursor: pointer; }
+  .back { display: block; margin: 10px 0 16px; color: #93c5fd; font-size: 14px; }
+  #muteBtn { position: absolute; top: 8px; right: 8px; z-index: 5; font-size: 13px; padding: 6px 10px; background: rgba(0,0,0,.55); }
+  #count { position: absolute; left: 0; right: 0; top: 38%; font-size: 72px; font-weight: bold; color: #facc15; text-shadow: 0 3px 0 rgba(0,0,0,.4); display: none; pointer-events: none; }
+  #toast { position: absolute; left: 0; right: 0; top: 18%; font-size: 17px; font-weight: bold; color: #4ade80; text-shadow: 0 2px 0 rgba(0,0,0,.5); display: none; pointer-events: none; }
+  #pop { position: absolute; left: 0; right: 0; top: 30%; font-size: 26px; font-weight: bold; color: #facc15; text-shadow: 0 2px 0 rgba(0,0,0,.5); display: none; pointer-events: none; }
+  #missions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; font-size: 12px; color: #6ee7b7; margin: 2px 0 6px; max-width: 420px; }
+  #missions span { background: rgba(0,0,0,.3); border-radius: 8px; padding: 3px 8px; }
+  #missions span.done { color: #4ade80; text-decoration: line-through; }
+  #nogl { display: none; font-size: 14px; color: #fca5a5; margin: 8px 12px; }
+  #pick { top: 12%; }
+  #pickRow { display: flex; flex-direction: column; gap: 8px; }
+  .pk { display: block; width: 100%; font-size: 16px; text-align: left; background: #134e4a; padding: 10px 14px; }
+  .pk.sel { outline: 3px solid #facc15; background: #0f766e; }
+  .dot { display: inline-block; width: 16px; height: 16px; border-radius: 50%; margin-right: 10px; vertical-align: -2px; }
+  #over .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  #changeBtn { background: #0f766e; }
+</style>
+</head>
+<body>
+<h1>နင်ဂျာ အပြေး</h1>
+<div class="bar"><span>အမှတ်: <b id="score">0</b></span><span>အကောင်းဆုံး: <b id="best">0</b></span><span>ဒင်္ဂါး: <b id="coins">0</b></span><span id="comboWrap" style="display:none">ဆက်တိုက် <b id="combo">x0</b></span><span id="shieldWrap" style="display:none">ဒိုင်း <b>ရှိ</b></span></div>
+<div id="missions"></div>
+<div id="wrap">
+  <canvas id="cv" width="360" height="600"></canvas>
+  <button id="muteBtn">အသံ: ဖွင့်</button>
+  <div id="count">၃</div>
+  <div id="toast"></div>
+  <div id="pop"></div>
+  <div class="overlay" id="pick" style="display:block">
+    <h2>နင်ဂျာ ရွေးပါ</h2>
+    <p>၅ ယောက်ထဲက တစ်ယောက် ရွေးပါ</p>
+    <div id="pickRow">
+      <button class="pk" data-ninja="moe"><span class="dot" style="background:#22c55e"></span>မိုး · လျှပ်စီး</button>
+      <button class="pk" data-ninja="mee"><span class="dot" style="background:#ef4444"></span>မီး · မီး</button>
+      <button class="pk" data-ninja="ye"><span class="dot" style="background:#3b82f6"></span>ရေ · ရေ</button>
+      <button class="pk" data-ninja="mye"><span class="dot" style="background:#64748b"></span>မြေ · မြေ</button>
+      <button class="pk" data-ninja="hnin"><span class="dot" style="background:#e2e8f0"></span>နှင်း · နှင်း</button>
+    </div>
+  </div>
+  <div class="overlay" id="over">
+    <h2>ဂိမ်းပြီးပြီ!</h2>
+    <p id="overText"></p>
+    <div class="row">
+      <button id="again">ထပ်ဆော့မည်</button>
+      <button id="changeBtn">နင်ဂျာ ပြောင်းမည်</button>
+    </div>
+  </div>
+</div>
+<p id="nogl">WebGL မရပါ — ဂိမ်းက ဆက်လက်အလုပ်လုပ်ပေမယ့် 3D မြင်ကွင်း မပြပါ</p>
+<p class="hint">အပေါ် ဆွဲရင် ခုန် — အောက် ဆွဲရင် ဝပ် — ထိရင် ပြေးပါ</p>
+<a class="back" href="index.html">ဂိမ်းစာရင်းသို့ ပြန်သွားမည်</a>
+<script src="lib/three.min.js"></script>
+<script src="lib/g3.js"></script>
+<script>
+(function () {
+  var cv = document.getElementById('cv');
+  var scoreEl = document.getElementById('score');
+  var bestEl = document.getElementById('best');
+  var coinsEl = document.getElementById('coins');
+  var over = document.getElementById('over');
+  var overText = document.getElementById('overText');
+  var countEl = document.getElementById('count');
+  var toastEl = document.getElementById('toast');
+  var popEl = document.getElementById('pop');
+  var missionsEl = document.getElementById('missions');
+  var comboEl = document.getElementById('combo');
+  var comboWrap = document.getElementById('comboWrap');
+  var shieldWrap = document.getElementById('shieldWrap');
+  var muteBtn = document.getElementById('muteBtn');
+  var pickEl = document.getElementById('pick');
+  var BEST_KEY = 'parami-ninja-runner-best';
+  var best = 0;
+  try { best = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0; } catch (e) {}
+  bestEl.textContent = best;
+
+  // ----- Five original elemental ninjas (own names, own designs) -----
+  var NINJAS = [
+    { id: 'moe', name: 'မိုး', el: 'လျှပ်စီး', color: 0x22c55e, dark: 0x14532d, glow: 0x86efac },
+    { id: 'mee', name: 'မီး', el: 'မီး', color: 0xef4444, dark: 0x7f1d1d, glow: 0xfca5a5 },
+    { id: 'ye', name: 'ရေ', el: 'ရေ', color: 0x3b82f6, dark: 0x1e3a8a, glow: 0x93c5fd },
+    { id: 'mye', name: 'မြေ', el: 'မြေ', color: 0x64748b, dark: 0x1e293b, glow: 0xfbbf24 },
+    { id: 'hnin', name: 'နှင်း', el: 'နှင်း', color: 0xe2e8f0, dark: 0x475569, glow: 0x67e8f9 }
+  ];
+  var NINJA = NINJAS[0];
+
+  var THEME = {
+    sky: ['#020617', '#0f172a', '#134e4a', '#5eead4'], moon: 0xf8fafc, bg: 0x06231d,
+    ground: 0x0b1f16, track: 0x1f2937
+  };
+  var SPEED0 = 7, SPEEDMAX = 15, SPAWN0 = 105, SPAWNMIN = 38;
+
+  // ----- 3D setup (guarded: logic still runs without WebGL) -----
+  var HAS3 = (typeof THREE !== 'undefined') && !!window.G3;
+  var renderer = null, scene = null, camera = null;
+  var shadowMat = null, coinMat = null, coinRimMat = null;
+  if (HAS3) {
+    try {
+      renderer = G3.renderer(cv);
+      scene = G3.sunsetScene(THEME.bg);
+      camera = new THREE.PerspectiveCamera(62, 360 / 600, 0.1, 140);
+      camera.position.set(0, 4.1, 7.4);
+      camera.lookAt(0, 1.1, -8);
+      var fill = new THREE.DirectionalLight(0x5eead4, 0.35);
+      fill.position.set(-6, 8, 8);
+      scene.add(fill);
+      shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22 });
+      coinMat = new THREE.MeshLambertMaterial({ color: 0xfbbf24, emissive: 0x7c4a03 });
+      coinRimMat = new THREE.MeshLambertMaterial({ color: 0xfde68a, emissive: 0x92600a });
+    } catch (e) { renderer = null; scene = null; camera = null; }
+  }
+  if (!renderer) document.getElementById('nogl').style.display = 'block';
+
+  // Reused geometry / material caches (no per-frame allocation).
+  var geoCache = {}, matCache = {};
+  function geoBox(w, h, d) {
+    var k = w + ',' + h + ',' + d;
+    if (!geoCache[k]) geoCache[k] = new THREE.BoxGeometry(w, h, d);
+    return geoCache[k];
+  }
+  function geoSphere(r, w, h) {
+    var k = 's' + r + ',' + w + ',' + h;
+    if (!geoCache[k]) geoCache[k] = new THREE.SphereGeometry(r, w, h);
+    return geoCache[k];
+  }
+  function geoCyl(rt, rb, h, seg) {
+    var k = 'c' + rt + ',' + rb + ',' + h + ',' + seg;
+    if (!geoCache[k]) geoCache[k] = new THREE.CylinderGeometry(rt, rb, h, seg);
+    return geoCache[k];
+  }
+  function geoCone(r, h, seg) {
+    var k = 'k' + r + ',' + h + ',' + seg;
+    if (!geoCache[k]) geoCache[k] = new THREE.ConeGeometry(r, h, seg);
+    return geoCache[k];
+  }
+  function geoTorus(r, t, rs, ts) {
+    var k = 't' + r + ',' + t + ',' + rs + ',' + ts;
+    if (!geoCache[k]) geoCache[k] = new THREE.TorusGeometry(r, t, rs, ts);
+    return geoCache[k];
+  }
+  function geoCircle(r, seg) {
+    var k = 'o' + r + ',' + seg;
+    if (!geoCache[k]) geoCache[k] = new THREE.CircleGeometry(r, seg);
+    return geoCache[k];
+  }
+  function geoPlane(w, h) {
+    var k = 'p' + w + ',' + h;
+    if (!geoCache[k]) geoCache[k] = new THREE.PlaneGeometry(w, h);
+    return geoCache[k];
+  }
+  function mat(color) {
+    if (!matCache[color]) matCache[color] = new THREE.MeshLambertMaterial({ color: color });
+    return matCache[color];
+  }
+  function matBasic(color) {
+    var k = 'b' + color;
+    if (!matCache[k]) matCache[k] = new THREE.MeshBasicMaterial({ color: color });
+    return matCache[k];
+  }
+  function box(w, h, d, color, basic) {
+    if (!scene) return null;
+    var m = new THREE.Mesh(geoBox(w, h, d), basic ? matBasic(color) : mat(color));
+    scene.add(m);
+    return m;
+  }
+
+  // ----- Canvas-generated textures (original art, drawn on the site) -----
+  function makeCanvas(w, h) {
+    var c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    return c;
+  }
+  function canvasTexture(c) {
+    return new THREE.CanvasTexture(c);
+  }
+  // night sky gradient: deep indigo top -> teal glow at the horizon
+  function skyTexture() {
+    var c = makeCanvas(8, 256);
+    var ctx = c.getContext('2d');
+    var g = ctx.createLinearGradient(0, 0, 0, 256);
+    for (var si = 0; si < THEME.sky.length; si++) {
+      g.addColorStop(si / (THEME.sky.length - 1), THEME.sky[si]);
+    }
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 8, 256);
+    return canvasTexture(c);
+  }
+
+  // Flat dark ellipse on the ground under an obstacle (cheap blob shadow —
+  // no shadow maps, his phone is a Helio G99).
+  function addShadow(group, sx, sz) {
+    if (!scene) return;
+    var sh = new THREE.Mesh(geoCircle(1, 16), shadowMat);
+    sh.rotation.x = -Math.PI / 2;
+    sh.scale.set(sx, sz, 1);
+    sh.position.y = 0.06;
+    group.add(sh);
+  }
+
+  // ----- Sound (WebAudio, all synthesized in code — no audio files) -----
+  // Guarded: with no AudioContext (headless tests, old browsers) every
+  // call is a silent no-op and the game still runs.
+  var Sound = (function () {
+    var AC = (typeof window !== 'undefined') && (window.AudioContext || window.webkitAudioContext);
+    var ctx = null, master = null, musicTimer = null, musicStep = 0, musicOn = false;
+    var muted = false;
+    try {
+      var m0 = localStorage.getItem('parami-ninja-muted');
+      if (m0 === '1') muted = true;
+      else if (m0 === '0') muted = false;
+    } catch (e) {}
+    function ensure() {
+      if (ctx || !AC) return ctx;
+      try {
+        ctx = new AC();
+        master = ctx.createGain();
+        master.gain.value = muted ? 0 : 0.5;
+        master.connect(ctx.destination);
+      } catch (e) { ctx = null; }
+      return ctx;
+    }
+    function tone(f0, f1, dur, type, vol, delay) {
+      var c = ensure();
+      if (!c || !master) return;
+      try {
+        if (c.state === 'suspended') c.resume();
+        var t0 = c.currentTime + (delay || 0);
+        var o = c.createOscillator();
+        var g = c.createGain();
+        o.type = type || 'sine';
+        o.frequency.setValueAtTime(f0, t0);
+        if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t0 + dur);
+        g.gain.setValueAtTime(vol || 0.2, t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+        o.connect(g); g.connect(master);
+        o.start(t0); o.stop(t0 + dur + 0.02);
+      } catch (e) {}
+    }
+    var SFX = {
+      coin: function () { tone(880, 1320, 0.09, 'sine', 0.25); tone(1320, 1760, 0.12, 'sine', 0.2, 0.07); },
+      jump: function () { tone(280, 640, 0.18, 'triangle', 0.22); },
+      slide: function () { tone(520, 170, 0.16, 'sawtooth', 0.1); },
+      crash: function () { tone(150, 38, 0.35, 'sine', 0.4); tone(90, 45, 0.25, 'square', 0.12); },
+      near: function () { tone(900, 1600, 0.09, 'sine', 0.18); },
+      mission: function () { tone(523, 523, 0.1, 'triangle', 0.22); tone(659, 659, 0.1, 'triangle', 0.22, 0.1); tone(784, 784, 0.18, 'triangle', 0.25, 0.2); },
+      shield: function () { tone(392, 392, 0.1, 'sine', 0.2); tone(523, 523, 0.1, 'sine', 0.2, 0.09); tone(659, 659, 0.16, 'sine', 0.22, 0.18); },
+      click: function () { tone(600, 600, 0.06, 'sine', 0.15); },
+      milestone: function () { tone(784, 784, 0.1, 'triangle', 0.22); tone(1047, 1047, 0.16, 'triangle', 0.22, 0.1); }
+    };
+    // Upbeat loop in a minor pentatonic: 16 steps, bass + lead; the step
+    // time shrinks as the run speed rises, so the beat gets faster.
+    var MELODY = [440, 0, 523, 0, 587, 0, 659, 0, 784, 0, 659, 0, 587, 0, 523, 0];
+    var BASS = [110, 0, 0, 110, 0, 0, 131, 0, 147, 0, 0, 131, 0, 0, 165, 0];
+    function musicTick() {
+      if (muted || !musicOn) return;
+      var i = musicStep % 16;
+      if (MELODY[i]) tone(MELODY[i], MELODY[i], 0.14, 'triangle', 0.12);
+      if (BASS[i]) tone(BASS[i], BASS[i], 0.16, 'sine', 0.2);
+      if (speed >= 11 && musicStep % 4 === 2) tone(1200, 1200, 0.03, 'square', 0.05);
+      musicStep++;
+      var ms = Math.max(95, 185 - speed * 6);
+      musicTimer = setTimeout(musicTick, ms);
+    }
+    function startMusic() {
+      if (musicOn || muted) return;
+      if (!ensure()) return;
+      musicOn = true;
+      musicStep = 0;
+      musicTick();
+    }
+    function stopMusic() {
+      musicOn = false;
+      if (musicTimer) { clearTimeout(musicTimer); musicTimer = null; }
+    }
+    function setMuted(m) {
+      muted = !!m;
+      try { localStorage.setItem('parami-ninja-muted', muted ? '1' : '0'); } catch (e) {}
+      if (master) { try { master.gain.value = muted ? 0 : 0.5; } catch (e) {} }
+      if (muted) stopMusic();
+      else if (running) startMusic();
+    }
+    return {
+      play: function (name) { if (!muted && SFX[name]) SFX[name](); },
+      startMusic: startMusic,
+      stopMusic: stopMusic,
+      setMuted: setMuted,
+      get muted() { return muted; },
+      get enabled() { return !!AC; }
+    };
+  })();
+
+  // ----- World constants (plain numbers, no THREE helpers in logic) -----
+  var LANES = [-2.2, 0, 2.2];
+  var SPAWN_Z = -58, KILL_Z = 7;
+  var LOW_H = 0.9, BLOCK_H = 1.3, BOULDER_H = 1.9, OVER_CLEAR = 1.0;
+  var JUMP_V = 0.34, GRAV = 0.028, SLIDE_FRAMES = 32;
+
+  var state = { running: false, score: 0, gameOver: false, coins: 0, lane: 1, speed: 7, playerY: 0,
+    bonus: 0, combo: 0, nearMiss: 0, shield: false, countdown: 0, particles: 0,
+    lastPop: '', shake: 0, missions: [], meters: 0, dying: false, ninja: 'moe', sliding: false };
+
+  var lane, laneX, playerY, vy, sliding, slideUntil, speed, score, coins;
+  var bonus, combo, nearMiss, shield, invulnUntil, countdown, goFlash, shakeFrames, dying, nextMilestone, shieldIn;
+  var obs, coinList, bamboo, lanterns, slabs, fireflies, petals, moonMesh;
+  var particles, speedLines, shieldPickups, missions;
+  var spawnIn, coinIn, dist, running, raf, now, runPhase;
+  var playerGroup, bodyGroup, legL, legR, armL, armR, shieldRing, tails;
+  var playerShadow, playerShadowMat;
+
+  function speed3d() { return speed * 0.028; }
+
+  // ----- Environment: night bamboo forest, stone lanterns, moon -----
+  function buildWorld() {
+    if (!scene) return;
+    var ground = box(60, 0.1, 100, THEME.ground);
+    if (ground) ground.position.set(0, -0.12, -25);
+    var track = box(8.4, 0.1, 100, THEME.track);
+    if (track) track.position.set(0, -0.05, -25);
+    // glowing path edge strips
+    var e1 = box(0.12, 0.06, 100, 0x34d399, true);
+    if (e1) e1.position.set(-4.2, 0.02, -25);
+    var e2 = box(0.12, 0.06, 100, 0x34d399, true);
+    if (e2) e2.position.set(4.2, 0.02, -25);
+    // night sky gradient (fog off so the gradient stays vivid)
+    var sky = new THREE.Mesh(geoPlane(220, 90),
+      new THREE.MeshBasicMaterial({ map: skyTexture(), fog: false }));
+    sky.position.set(0, 22, -78);
+    scene.add(sky);
+    // full moon low on the horizon + glow halo
+    moonMesh = new THREE.Mesh(geoSphere(5.5, 20, 16),
+      new THREE.MeshBasicMaterial({ color: THEME.moon, fog: false }));
+    moonMesh.position.set(13, 15, -62);
+    scene.add(moonMesh);
+    var halo = new THREE.Mesh(geoSphere(8, 20, 16),
+      new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.15, fog: false }));
+    halo.position.set(13, 15, -62);
+    scene.add(halo);
+    // bamboo clusters: tall thin stalks + leaf cones at the top
+    bamboo = [];
+    for (var p = 0; p < 7; p++) {
+      var side = (p % 2 === 0) ? -1 : 1;
+      var cluster = new THREE.Group();
+      for (var st = 0; st < 3; st++) {
+        var h = 4.5 + Math.random() * 2.5;
+        var stalk = new THREE.Mesh(geoCyl(0.1, 0.14, h, 7), mat(st % 2 === 0 ? 0x15803d : 0x16a34a));
+        stalk.position.set((st - 1) * 0.35, h / 2, (st % 2 === 0 ? 0.15 : -0.15));
+        cluster.add(stalk);
+        // joint rings on the stalk
+        for (var jr = 1; jr <= 3; jr++) {
+          var ring = new THREE.Mesh(geoTorus(0.13, 0.025, 6, 10), mat(0x14532d));
+          ring.rotation.x = Math.PI / 2;
+          ring.position.set((st - 1) * 0.35, h * jr / 4, (st % 2 === 0 ? 0.15 : -0.15));
+          cluster.add(ring);
+        }
+        var leaf = new THREE.Mesh(geoCone(0.35, 1.6, 5), mat(0x22c55e));
+        leaf.position.set((st - 1) * 0.35, h + 0.6, (st % 2 === 0 ? 0.15 : -0.15));
+        leaf.rotation.z = 0.5;
+        cluster.add(leaf);
+      }
+      cluster.position.set(side * 5.4, 0, -58 + p * 10 + Math.random() * 3);
+      scene.add(cluster);
+      bamboo.push({ g: cluster, side: side });
+    }
+    // stone lanterns with warm glowing chambers, both sides of the path
+    lanterns = [];
+    for (var i = 0; i < 8; i++) {
+      var side2 = (i % 2 === 0) ? -1 : 1;
+      var lan = new THREE.Group();
+      var base = new THREE.Mesh(geoCyl(0.5, 0.55, 0.25, 10), mat(0x475569));
+      base.position.y = 0.12;
+      lan.add(base);
+      var pillar = new THREE.Mesh(geoCyl(0.16, 0.2, 1.1, 8), mat(0x64748b));
+      pillar.position.y = 0.8;
+      lan.add(pillar);
+      var chamber = new THREE.Mesh(geoCyl(0.34, 0.34, 0.45, 8),
+        new THREE.MeshLambertMaterial({ color: 0xffd166, emissive: 0x92600a }));
+      chamber.position.y = 1.55;
+      lan.add(chamber);
+      var roof = new THREE.Mesh(geoCone(0.55, 0.4, 8), mat(0x1f2937));
+      roof.position.y = 1.95;
+      lan.add(roof);
+      var tip = new THREE.Mesh(geoSphere(0.09, 8, 6), mat(0x334155));
+      tip.position.y = 2.2;
+      lan.add(tip);
+      lan.position.set(side2 * 6.8, 0, -60 + i * 8.5);
+      scene.add(lan);
+      lanterns.push({ g: lan, side: side2 });
+    }
+    // stone slabs (scrolling path markers)
+    slabs = [];
+    for (var s = 0; s < 12; s++) {
+      var sl = box(7.6, 0.05, 0.5, 0x134e4a);
+      if (!sl) break;
+      sl.position.set(0, 0.01, -58 + s * 5.5);
+      slabs.push(sl);
+    }
+    // fireflies drifting over the path
+    fireflies = [];
+    for (var f = 0; f < 10; f++) {
+      var fl = new THREE.Mesh(geoSphere(0.07, 8, 6),
+        matBasic(f % 2 === 0 ? 0xa7f3d0 : 0xfde68a));
+      fl.position.set(-5 + Math.random() * 10, 0.8 + Math.random() * 3.5, -50 + Math.random() * 50);
+      scene.add(fl);
+      fireflies.push({ mesh: fl, x0: fl.position.x, y0: fl.position.y, ph: Math.random() * 6.28 });
+    }
+    // drifting cherry-blossom petals
+    petals = [];
+    for (var pt = 0; pt < 8; pt++) {
+      var pe = new THREE.Mesh(geoCircle(0.14, 8),
+        new THREE.MeshBasicMaterial({ color: 0xf9a8d4, transparent: true, opacity: 0.75, side: THREE.DoubleSide }));
+      pe.position.set(-5 + Math.random() * 10, 1 + Math.random() * 5, -50 + Math.random() * 50);
+      scene.add(pe);
+      petals.push({ mesh: pe, ph: Math.random() * 6.28 });
+    }
+    // speed lines at the screen edges (only visible at high speed)
+    speedLines = [];
+    for (var l = 0; l < 10; l++) {
+      var sline = new THREE.Mesh(geoBox(0.06, 0.06, 2.2),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 }));
+      sline.position.set((l % 2 === 0 ? -1 : 1) * (4.2 + Math.random() * 1.5),
+        0.5 + Math.random() * 5, -10 - Math.random() * 25);
+      scene.add(sline);
+      speedLines.push(sline);
+    }
+  }
+
+  // ----- The ninja: rounded primitives assembled into a readable ninja -----
+  // Masked head + glowing eyes, headband with flowing tails, gi torso with
+  // belt + chest gem, katana on the back. No box body parts — spheres,
+  // cylinders and cones only, so it never reads as plain blocks.
+  function buildPlayer() {
+    var px = 0, py = 0;
+    if (playerGroup) {
+      px = playerGroup.position.x; py = playerGroup.position.y;
+      scene.remove(playerGroup);
+    }
+    if (playerShadow) { scene.remove(playerShadow); playerShadow = null; }
+    if (!scene) { playerGroup = null; return; }
+    var def = NINJA;
+    playerGroup = new THREE.Group();
+    bodyGroup = new THREE.Group();
+    playerGroup.add(bodyGroup);
+    tails = [];
+    // legs: dark tabi pants, pivot at hip; feet are flattened spheres
+    var legGeo = new THREE.CylinderGeometry(0.10, 0.12, 0.7, 10);
+    legGeo.translate(0, -0.35, 0);
+    var footGeo = new THREE.SphereGeometry(0.12, 10, 8);
+    legL = new THREE.Mesh(legGeo, mat(0x1e293b));
+    legL.position.set(-0.17, 0.72, 0);
+    var footL = new THREE.Mesh(footGeo, mat(0x0f172a));
+    footL.scale.set(1.0, 0.65, 1.8);
+    footL.position.set(0, -0.68, -0.07);
+    legL.add(footL);
+    legR = new THREE.Mesh(legGeo, mat(0x1e293b));
+    legR.position.set(0.17, 0.72, 0);
+    var footR = new THREE.Mesh(footGeo, mat(0x0f172a));
+    footR.scale.set(1.0, 0.65, 1.8);
+    footR.position.set(0, -0.68, -0.07);
+    legR.add(footR);
+    bodyGroup.add(legL); bodyGroup.add(legR);
+    // torso: gi — rounded ellipsoid in the elemental color
+    var torso = new THREE.Mesh(new THREE.SphereGeometry(0.48, 18, 14), mat(def.color));
+    torso.scale.set(0.85, 1.05, 0.6);
+    torso.position.set(0, 1.12, 0);
+    bodyGroup.add(torso);
+    // diagonal gi strap across the chest (front, -z is the running direction)
+    var strap = new THREE.Mesh(geoBox(0.14, 0.85, 0.05), mat(def.dark));
+    strap.position.set(0, 1.12, -0.27);
+    strap.rotation.z = 0.6;
+    bodyGroup.add(strap);
+    // belt: dark torus around the waist + knot at the front
+    var belt = new THREE.Mesh(geoTorus(0.34, 0.07, 8, 20), mat(def.dark));
+    belt.rotation.x = Math.PI / 2;
+    belt.position.y = 0.78;
+    bodyGroup.add(belt);
+    var knot = new THREE.Mesh(geoSphere(0.09, 8, 6), mat(def.dark));
+    knot.position.set(0, 0.78, -0.34);
+    bodyGroup.add(knot);
+    // glowing elemental gem on the chest
+    var gem = new THREE.Mesh(geoSphere(0.1, 10, 8), matBasic(def.glow));
+    gem.position.set(0, 1.28, -0.26);
+    bodyGroup.add(gem);
+    // arms: gi color, pivot at shoulder; dark gloved hands
+    var armGeo = new THREE.CylinderGeometry(0.085, 0.095, 0.58, 10);
+    armGeo.translate(0, -0.29, 0);
+    var handGeo = new THREE.SphereGeometry(0.1, 10, 8);
+    armL = new THREE.Mesh(armGeo, mat(def.color));
+    armL.position.set(-0.44, 1.42, 0);
+    var handL = new THREE.Mesh(handGeo, mat(0x111827));
+    handL.position.set(0, -0.6, 0);
+    armL.add(handL);
+    armR = new THREE.Mesh(armGeo, mat(def.color));
+    armR.position.set(0.44, 1.42, 0);
+    var handR = new THREE.Mesh(handGeo, mat(0x111827));
+    handR.position.set(0, -0.6, 0);
+    armR.add(handR);
+    bodyGroup.add(armL); bodyGroup.add(armR);
+    // head: dark mask sphere; two glowing eyes on the face (front, -z)
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.31, 18, 14), mat(0x111827));
+    head.position.set(0, 1.78, 0);
+    bodyGroup.add(head);
+    var eyeL = new THREE.Mesh(geoSphere(0.055, 8, 6), matBasic(0xffffff));
+    eyeL.position.set(-0.11, 1.82, -0.29);
+    bodyGroup.add(eyeL);
+    var eyeR = new THREE.Mesh(geoSphere(0.055, 8, 6), matBasic(0xffffff));
+    eyeR.position.set(0.11, 1.82, -0.29);
+    bodyGroup.add(eyeR);
+    // headband: glowing elemental ring around the mask, tilted
+    var band = new THREE.Mesh(geoTorus(0.32, 0.05, 8, 20), matBasic(def.glow));
+    band.rotation.x = Math.PI / 2 - 0.15;
+    band.position.y = 1.9;
+    bodyGroup.add(band);
+    // headband tails: two thin strips flowing behind (camera side, +z)
+    for (var t = 0; t < 2; t++) {
+      var tail = new THREE.Mesh(geoBox(0.09, 0.5, 0.02), mat(def.color));
+      tail.position.set(t === 0 ? -0.1 : 0.1, 1.82, 0.34);
+      tail.rotation.x = 0.5;
+      bodyGroup.add(tail);
+      tails.push(tail);
+    }
+    // katana on the back (camera side): silver blade, dark handle, glowing guard
+    var katana = new THREE.Group();
+    var blade = new THREE.Mesh(geoBox(0.05, 0.95, 0.14), mat(0xe2e8f0));
+    katana.add(blade);
+    var handle = new THREE.Mesh(geoCyl(0.05, 0.05, 0.3, 8), mat(0x111827));
+    handle.position.y = 0.6;
+    katana.add(handle);
+    var guard = new THREE.Mesh(geoCyl(0.11, 0.11, 0.03, 12), matBasic(def.glow));
+    guard.position.y = 0.45;
+    katana.add(guard);
+    katana.position.set(0, 1.15, 0.32);
+    katana.rotation.z = 0.6;
+    katana.rotation.x = 0.15;
+    bodyGroup.add(katana);
+    // shield ring (hidden until a shield power-up is collected)
+    shieldRing = new THREE.Mesh(geoTorus(0.75, 0.07, 8, 24), matBasic(0x22d3ee));
+    shieldRing.rotation.x = Math.PI / 2;
+    shieldRing.position.y = 1.0;
+    shieldRing.visible = false;
+    playerGroup.add(shieldRing);
+    // blob shadow on the ground under the player (cheap, no shadow maps)
+    playerShadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28 });
+    playerShadow = new THREE.Mesh(geoCircle(1, 16), playerShadowMat);
+    playerShadow.rotation.x = -Math.PI / 2;
+    playerShadow.scale.set(0.5, 0.7, 1);
+    playerShadow.position.set(0, 0.06, 0);
+    scene.add(playerShadow);
+    playerGroup.position.set(px, py, 0);
+    scene.add(playerGroup);
+  }
+
+  // ----- Spawning -----
+  function obstacleMesh(type, laneIdx) {
+    if (!scene) return null;
+    var g = new THREE.Group();
+    if (type === 'spike') {
+      // spike trap: wooden base + a row of metal spikes — jump over it
+      var base = new THREE.Mesh(geoCyl(0.7, 0.75, 0.25, 12), mat(0x78350f));
+      base.position.y = 0.12;
+      g.add(base);
+      for (var sp = 0; sp < 5; sp++) {
+        var spike = new THREE.Mesh(geoCone(0.11, 0.7, 8), mat(0x9ca3af));
+        spike.position.set(-0.5 + sp * 0.25, 0.55, 0);
+        g.add(spike);
+      }
+      addShadow(g, 0.85, 0.6);
+    } else if (type === 'beam') {
+      // bamboo beam overhead with ropes — slide under it
+      var postL = new THREE.Mesh(geoCyl(0.1, 0.12, 2.6, 8), mat(0x15803d));
+      postL.position.set(-0.95, 1.3, 0);
+      g.add(postL);
+      var postR = new THREE.Mesh(geoCyl(0.1, 0.12, 2.6, 8), mat(0x15803d));
+      postR.position.set(0.95, 1.3, 0);
+      g.add(postR);
+      var beam = new THREE.Mesh(geoCyl(0.14, 0.14, 2.1, 10), mat(0x16a34a));
+      beam.rotation.z = Math.PI / 2;
+      beam.position.y = 2.1;
+      g.add(beam);
+      var ropeL = new THREE.Mesh(geoCyl(0.03, 0.03, 1.0, 6), mat(0x78350f));
+      ropeL.position.set(-0.5, 1.55, 0);
+      g.add(ropeL);
+      var ropeR = new THREE.Mesh(geoCyl(0.03, 0.03, 1.0, 6), mat(0x78350f));
+      ropeR.position.set(0.5, 1.55, 0);
+      g.add(ropeR);
+      var tassel = new THREE.Mesh(geoCone(0.09, 0.3, 8), mat(0xef4444));
+      tassel.position.set(0, 1.0, 0);
+      tassel.rotation.x = Math.PI;
+      g.add(tassel);
+    } else if (type === 'barrier') {
+      // wooden barricade: stacked logs between two posts — jump over it
+      var bPostL = new THREE.Mesh(geoCyl(0.09, 0.11, 1.4, 8), mat(0x451a03));
+      bPostL.position.set(-0.6, 0.7, 0);
+      g.add(bPostL);
+      var bPostR = new THREE.Mesh(geoCyl(0.09, 0.11, 1.4, 8), mat(0x451a03));
+      bPostR.position.set(0.6, 0.7, 0);
+      g.add(bPostR);
+      for (var lg = 0; lg < 3; lg++) {
+        var log = new THREE.Mesh(geoCyl(0.16, 0.16, 1.3, 10), mat(0x92400e));
+        log.rotation.z = Math.PI / 2;
+        log.position.y = 0.3 + lg * 0.42;
+        g.add(log);
+      }
+      addShadow(g, 0.8, 0.55);
+    } else if (type === 'boulder') {
+      // rolling boulder: big rock sphere with bumps — too tall to jump,
+      // switch lanes to dodge it
+      var rock = new THREE.Mesh(geoSphere(1.0, 16, 12), mat(0x6b7280));
+      rock.position.y = 1.0;
+      g.add(rock);
+      var bump1 = new THREE.Mesh(geoSphere(0.35, 10, 8), mat(0x4b5563));
+      bump1.position.set(0.55, 1.5, 0.45);
+      g.add(bump1);
+      var bump2 = new THREE.Mesh(geoSphere(0.28, 10, 8), mat(0x4b5563));
+      bump2.position.set(-0.5, 0.7, 0.6);
+      g.add(bump2);
+      var bump3 = new THREE.Mesh(geoSphere(0.22, 10, 8), mat(0x9ca3af));
+      bump3.position.set(0.1, 1.7, -0.5);
+      g.add(bump3);
+    } else { // snake: low slithering enemy — jump over it
+      var segs = [];
+      for (var sg = 0; sg < 5; sg++) {
+        var seg = new THREE.Mesh(geoSphere(0.28 - sg * 0.03, 10, 8), mat(0x16a34a));
+        seg.position.set(0, 0.24, -0.8 + sg * 0.4);
+        g.add(seg);
+        segs.push(seg);
+      }
+      var head = new THREE.Mesh(geoSphere(0.3, 12, 10), mat(0x15803d));
+      head.position.set(0, 0.32, 1.05);
+      g.add(head);
+      var eyeSL = new THREE.Mesh(geoSphere(0.06, 8, 6), matBasic(0xffffff));
+      eyeSL.position.set(-0.13, 0.42, 1.28);
+      g.add(eyeSL);
+      var eyeSR = new THREE.Mesh(geoSphere(0.06, 8, 6), matBasic(0xffffff));
+      eyeSR.position.set(0.13, 0.42, 1.28);
+      g.add(eyeSR);
+      var tongue = new THREE.Mesh(geoBox(0.04, 0.02, 0.35), matBasic(0xef4444));
+      tongue.position.set(0, 0.26, 1.45);
+      g.add(tongue);
+      g.userData.segs = segs;
+      addShadow(g, 0.7, 1.1);
+    }
+    g.position.set(LANES[laneIdx], 0, SPAWN_Z);
+    scene.add(g);
+    return g;
+  }
+
+  function spawnObstacle(kind, laneIdx) {
+    var li = (typeof laneIdx === 'number') ? laneIdx : Math.floor(Math.random() * 3);
+    var k = kind;
+    if (!k) {
+      var r = Math.random();
+      if (r < 0.28) k = 'spike';
+      else if (r < 0.50) k = 'beam';
+      else if (r < 0.68) k = 'barrier';
+      else if (r < 0.82) k = 'snake';
+      else k = 'boulder';
+    }
+    var len = (k === 'boulder') ? 2.0 : 0.8;
+    var mesh = obstacleMesh(k, li);
+    var o = { lane: li, z: SPAWN_Z, type: k, len: len, mesh: mesh, passed: false,
+      segs: (mesh && mesh.userData) ? mesh.userData.segs || null : null };
+    obs.push(o);
+    return o;
+  }
+
+  function spawnCoins(laneIdx) {
+    var li = (typeof laneIdx === 'number') ? laneIdx : Math.floor(Math.random() * 3);
+    var n = 5;
+    var baseY = 0.9 + Math.random() * 1.1;
+    for (var i = 0; i < n; i++) {
+      var cy = baseY + Math.sin(i / (n - 1) * 3.14) * 0.7;
+      var g = null;
+      if (scene) {
+        g = new THREE.Group();
+        // gold coin with a shining rim — spins as it approaches
+        var disc = new THREE.Mesh(geoCyl(0.36, 0.36, 0.09, 18), coinMat);
+        disc.rotation.x = Math.PI / 2;
+        g.add(disc);
+        var rim = new THREE.Mesh(geoTorus(0.36, 0.045, 8, 20), coinRimMat);
+        g.add(rim);
+        g.position.set(LANES[li], cy, SPAWN_Z - i * 1.7);
+        scene.add(g);
+      }
+      coinList.push({ lane: li, z: SPAWN_Z - i * 1.7, y: cy, mesh: g });
+    }
+  }
+
+  function removeMesh(m) {
+    if (m && scene) scene.remove(m);
+  }
+
+  // ----- Game-feel helpers: missions, popups, particles, shield --------
+  function meters() { return Math.floor(dist / 10); }
+  function makeMissions() {
+    return [
+      { text: 'ဒင်္ဂါး 20 ခု ကောက်ပါ', done: false, check: function () { return coins >= 20; } },
+      { text: '500 မီတာ ပြေးပါ', done: false, check: function () { return meters() >= 500; } },
+      { text: 'ကပ်ပြီး ကျော်တာ 3 ခါ', done: false, check: function () { return nearMiss >= 3; } }
+    ];
+  }
+  function renderMissions() {
+    if (!missionsEl) return;
+    var html = '';
+    for (var i = 0; i < missions.length; i++) {
+      html += '<span class="' + (missions[i].done ? 'done' : '') + '">' + missions[i].text +
+        (missions[i].done ? ' (ပြီးပြီ)' : '') + '</span>';
+    }
+    missionsEl.innerHTML = html;
+  }
+  function checkMissions() {
+    for (var i = 0; i < missions.length; i++) {
+      if (!missions[i].done && missions[i].check()) {
+        missions[i].done = true;
+        bonus += 50;
+        state.bonus = bonus;
+        showToast('မစ်ရှင် ပြီးပြီ! +50');
+        Sound.play('mission');
+        renderMissions();
+      }
+    }
+  }
+  var popTimer = null, toastTimer = null;
+  function showPop(text, color) {
+    state.lastPop = text;
+    if (!popEl) return;
+    popEl.textContent = text;
+    popEl.style.color = color || '#facc15';
+    popEl.style.display = 'block';
+    popEl.style.opacity = '1';
+    if (popTimer) clearTimeout(popTimer);
+    popTimer = setTimeout(function () { popEl.style.display = 'none'; }, 700);
+  }
+  function showToast(text) {
+    if (!toastEl) return;
+    toastEl.textContent = text;
+    toastEl.style.display = 'block';
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.style.display = 'none'; }, 1600);
+  }
+  // Gold particle burst where a coin was collected.
+  function burst(x, y, z) {
+    if (!scene) return;
+    for (var i = 0; i < 8; i++) {
+      var p = new THREE.Mesh(geoSphere(0.09, 6, 5), coinRimMat);
+      p.position.set(x, y, z);
+      scene.add(p);
+      particles.push({ mesh: p, vx: (Math.random() - 0.5) * 0.12, vy: Math.random() * 0.14 + 0.04,
+        vz: (Math.random() - 0.5) * 0.08, life: 26 });
+    }
+    state.particles = particles.length;
+  }
+  function updateParticles(dz) {
+    for (var i = particles.length - 1; i >= 0; i--) {
+      var p = particles[i];
+      p.life--;
+      if (p.mesh) {
+        p.mesh.position.x += p.vx;
+        p.mesh.position.y += p.vy;
+        p.mesh.position.z += dz + p.vz;
+        p.vy -= 0.008;
+      }
+      if (p.life <= 0) { removeMesh(p.mesh); particles.splice(i, 1); }
+    }
+    state.particles = particles.length;
+  }
+  // Shield power-up: a glowing shuriken pickup — one free crash save.
+  function spawnShield(laneIdx, z) {
+    var li = (typeof laneIdx === 'number') ? laneIdx : Math.floor(Math.random() * 3);
+    var zz = (typeof z === 'number') ? z : SPAWN_Z;
+    var g = null;
+    if (scene) {
+      g = new THREE.Group();
+      var star1 = new THREE.Mesh(geoBox(0.7, 0.1, 0.2), mat(0xe2e8f0));
+      g.add(star1);
+      var star2 = new THREE.Mesh(geoBox(0.7, 0.1, 0.2), mat(0xe2e8f0));
+      star2.rotation.y = Math.PI / 2;
+      g.add(star2);
+      var core = new THREE.Mesh(geoSphere(0.12, 10, 8), matBasic(0x67e8f9));
+      g.add(core);
+      var ring = new THREE.Mesh(geoTorus(0.5, 0.06, 8, 20), matBasic(0x67e8f9));
+      g.add(ring);
+      g.position.set(LANES[li], 1.2, zz);
+      scene.add(g);
+    }
+    shieldPickups.push({ lane: li, z: zz, mesh: g });
+  }
+  // Test hook: remove every obstacle (lets smokes drive coins/missions
+  // without random crashes). Pass an obstacle to keep it and clear only
+  // the random ones. Harmless in play — exposed on window.__game.
+  function clearObstacles(keep) {
+    var i;
+    for (i = 0; i < obs.length; i++) if (obs[i] !== keep) removeMesh(obs[i].mesh);
+    obs = keep ? obs.filter(function (o) { return o === keep; }) : [];
+  }
+
+  // ----- Ninja picker -----
+  function pick(id) {
+    var def = null;
+    for (var i = 0; i < NINJAS.length; i++) if (NINJAS[i].id === id) def = NINJAS[i];
+    if (!def) return false;
+    NINJA = def;
+    state.ninja = id;
+    if (pickEl) {
+      var btns = pickEl.querySelectorAll('.pk');
+      for (var j = 0; j < btns.length; j++) {
+        if (btns[j].getAttribute('data-ninja') === id) btns[j].classList.add('sel');
+        else btns[j].classList.remove('sel');
+      }
+      pickEl.style.display = 'none';
+    }
+    Sound.play('click');
+    reset();
+    return true;
+  }
+
+  // ----- Actions -----
+  function moveLeft() { if (running && lane > 0) lane--; }
+  function moveRight() { if (running && lane < 2) lane++; }
+  function jump() {
+    if (playerY === 0 && running) { vy = JUMP_V; sliding = false; Sound.play('jump'); }
+  }
+  function slide() {
+    if (playerY === 0 && running) { sliding = true; slideUntil = now + SLIDE_FRAMES; Sound.play('slide'); }
+  }
+
+  function reset() {
+    if (raf) { try { cancelAnimationFrame(raf); } catch (e) {} raf = 0; }
+    lane = 1; laneX = 0; playerY = 0; vy = 0; sliding = false; slideUntil = 0;
+    speed = SPEED0 + 2; score = 0; coins = 0; dist = 0; running = true; now = 0; runPhase = 0;
+    spawnIn = 70; coinIn = 40;
+    bonus = 0; combo = 0; nearMiss = 0; shield = false; invulnUntil = 0;
+    countdown = 180; goFlash = 0; shakeFrames = 0; dying = false;
+    nextMilestone = 500; shieldIn = 500;
+    missions = makeMissions();
+    state.running = true; state.gameOver = false; state.score = 0;
+    state.coins = 0; state.lane = 1; state.speed = SPEED0 + 2; state.playerY = 0;
+    state.bonus = 0; state.combo = 0; state.nearMiss = 0; state.shield = false;
+    state.countdown = 180; state.particles = 0; state.lastPop = ''; state.shake = 0;
+    state.missions = missions; state.meters = 0; state.dying = false; state.sliding = false;
+    var i;
+    for (i = 0; i < obs.length; i++) removeMesh(obs[i].mesh);
+    for (i = 0; i < coinList.length; i++) removeMesh(coinList[i].mesh);
+    for (i = 0; i < shieldPickups.length; i++) removeMesh(shieldPickups[i].mesh);
+    for (i = 0; i < particles.length; i++) removeMesh(particles[i].mesh);
+    obs = []; coinList = []; shieldPickups = []; particles = [];
+    coinsEl.textContent = '0'; scoreEl.textContent = '0';
+    if (comboWrap) comboWrap.style.display = 'none';
+    if (shieldWrap) shieldWrap.style.display = 'none';
+    if (shieldRing) shieldRing.visible = false;
+    if (countEl) { countEl.style.display = 'block'; countEl.textContent = '၃'; }
+    if (toastEl) toastEl.style.display = 'none';
+    if (popEl) popEl.style.display = 'none';
+    over.style.display = 'none';
+    renderMissions();
+    buildPlayer();
+    if (playerGroup) { playerGroup.position.set(0, 0, 0); playerGroup.rotation.x = 0; playerGroup.rotation.y = 0; playerGroup.rotation.z = 0; }
+    if (bodyGroup) bodyGroup.visible = true;
+    if (playerShadow) { playerShadow.position.set(0, 0.06, 0); playerShadow.scale.set(0.5, 0.7, 1); playerShadowMat.opacity = 0.28; }
+    if (camera) { camera.fov = 62; camera.updateProjectionMatrix(); }
+    Sound.stopMusic();
+    loop();
+  }
+
+  // Crash: shake the camera for a beat first, then show game over.
+  // The loop keeps running while dying so the shake is visible.
+  function gameOver() {
+    if (dying) return;
+    dying = true;
+    state.dying = true;
+    shakeFrames = 25;
+    state.shake = shakeFrames;
+    Sound.stopMusic();
+    Sound.play('crash');
+  }
+
+  function finalizeGameOver() {
+    running = false;
+    state.running = false; state.gameOver = true;
+    if (raf) cancelAnimationFrame(raf);
+    var isBest = score > best;
+    if (isBest) {
+      best = score;
+      try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) {}
+      bestEl.textContent = best;
+    }
+    var done = 0;
+    for (var i = 0; i < missions.length; i++) if (missions[i].done) done++;
+    overText.textContent = 'အမှတ်: ' + score + '  •  ဒင်္ဂါး: ' + coins + '  •  ' + meters() +
+      ' မီတာ  •  မစ်ရှင် ' + done + '/3' +
+      (isBest ? '  •  အကောင်းဆုံး အမှတ်သစ်!' : '  •  အကောင်းဆုံး: ' + best);
+    over.style.display = 'block';
+  }
+
+  // One frame of logic + view sync. dt = number of frames to step.
+  function update(dt) {
+    if (!running) return;
+    var steps = dt || 1;
+    for (var s = 0; s < steps; s++) {
+      if (!running) break;
+      now++;
+      // crash shake: the loop keeps running while dying, then finalizes
+      if (dying) {
+        if (shakeFrames > 0) shakeFrames--;
+        state.shake = shakeFrames;
+        if (shakeFrames <= 0) { finalizeGameOver(); return; }
+        continue;
+      }
+      // 3-2-1 countdown: the world is frozen, music starts when it ends
+      if (countdown > 0) {
+        countdown--;
+        state.countdown = countdown;
+        if (countEl) {
+          countEl.style.display = 'block';
+          countEl.textContent = countdown > 0 ? '၀၁၂၃'[Math.ceil(countdown / 60)] : 'သွားပါ!';
+        }
+        if (countdown === 0) { goFlash = 30; Sound.startMusic(); }
+        continue;
+      }
+      if (goFlash > 0) {
+        goFlash--;
+        if (countEl) {
+          countEl.style.display = 'block';
+          countEl.textContent = 'သွားပါ!';
+          if (goFlash === 0) countEl.style.display = 'none';
+        }
+      }
+      // feel base speed (+2 over the saved/default base) with a higher cap
+      speed = Math.min(SPEEDMAX + 4, SPEED0 + 2 + dist / 900);
+      dist += speed;
+      score = Math.floor(dist / 10) + coins * 10 + bonus;
+      state.score = score; state.coins = coins; state.speed = speed; state.lane = lane;
+      state.meters = meters();
+      if (now % 5 === 0) scoreEl.textContent = score;
+      if (score >= nextMilestone) {
+        showPop('အမှတ် ' + nextMilestone + '!', '#4ade80');
+        Sound.play('milestone');
+        nextMilestone += 500;
+      }
+      runPhase += speed * 0.06;
+      // gravity
+      vy -= GRAV;
+      playerY += vy;
+      if (playerY <= 0) { playerY = 0; vy = 0; }
+      state.playerY = playerY;
+      if (sliding && now > slideUntil) sliding = false;
+      state.sliding = sliding;
+      // smooth lane movement
+      laneX += (LANES[lane] - laneX) * 0.3;
+      var dz = speed3d();
+      // world scroll
+      var i, b, p, sl, f, pt;
+      for (i = 0; i < lanterns.length; i++) {
+        b = lanterns[i];
+        b.g.position.z += dz;
+        if (b.g.position.z > 10) { b.g.position.z -= 68; }
+      }
+      for (i = 0; i < bamboo.length; i++) {
+        p = bamboo[i];
+        p.g.position.z += dz;
+        if (p.g.position.z > 10) { p.g.position.z -= 70; }
+      }
+      for (i = 0; i < slabs.length; i++) {
+        sl = slabs[i];
+        sl.position.z += dz;
+        if (sl.position.z > 8) sl.position.z -= 66;
+      }
+      for (i = 0; i < fireflies.length; i++) {
+        f = fireflies[i];
+        if (f.mesh) {
+          f.mesh.position.x = f.x0 + Math.sin(now * 0.02 + f.ph) * 1.2;
+          f.mesh.position.y = f.y0 + Math.sin(now * 0.03 + f.ph * 2) * 0.6;
+          f.mesh.position.z += dz * 0.5;
+          if (f.mesh.position.z > 8) f.mesh.position.z -= 70;
+        }
+      }
+      for (i = 0; i < petals.length; i++) {
+        pt = petals[i];
+        if (pt.mesh) {
+          pt.mesh.position.y -= 0.02;
+          pt.mesh.position.x += Math.sin(now * 0.02 + pt.ph) * 0.01;
+          pt.mesh.position.z += dz * 0.7;
+          if (pt.mesh.position.y < 0.2) pt.mesh.position.y = 5 + Math.random() * 3;
+          if (pt.mesh.position.z > 8) { pt.mesh.position.z -= 70; pt.mesh.position.y = 5 + Math.random() * 3; }
+          pt.mesh.rotation.z += 0.02;
+        }
+      }
+      // speed lines fade in at high speed and streak past the camera
+      var slOp = speed >= 9.5 ? Math.min(0.55, (speed - 9.5) * 0.25) : 0;
+      for (i = 0; i < speedLines.length; i++) {
+        var sline = speedLines[i];
+        sline.material.opacity = slOp;
+        sline.position.z += dz * 4;
+        if (sline.position.z > 8) {
+          sline.position.z = -30 - Math.random() * 8;
+          sline.position.y = 0.5 + Math.random() * 5;
+        }
+      }
+      // obstacles
+      spawnIn--;
+      if (spawnIn <= 0) {
+        spawnObstacle();
+        // later in the run, sometimes two obstacles at once — always
+        // leave one lane free so it stays fair
+        if (dist > 2000 && Math.random() < 0.3) {
+          var usedLane = obs.length ? obs[obs.length - 1].lane : -1;
+          var freeLanes = [0, 1, 2].filter(function (l) { return l !== usedLane; });
+          spawnObstacle(null, freeLanes[Math.floor(Math.random() * freeLanes.length)]);
+        }
+        // density rises with distance
+        spawnIn = Math.max(SPAWNMIN - 14, SPAWN0 - 5 - dist / 45);
+      }
+      for (i = obs.length - 1; i >= 0; i--) {
+        var o = obs[i];
+        var prevZ = o.z;
+        o.z += dz;
+        if (o.mesh) o.mesh.position.z = o.z;
+        if (o.type === 'boulder' && o.mesh) o.mesh.rotation.x += dz * 0.9;
+        if (o.type === 'snake' && o.segs) {
+          for (var sg = 0; sg < o.segs.length; sg++) {
+            o.segs[sg].position.x = Math.sin(now * 0.12 + sg * 0.9) * 0.2;
+            o.segs[sg].position.y = 0.24 + Math.sin(now * 0.12 + sg * 0.9 + 1.2) * 0.05;
+          }
+        }
+        if (o.z > KILL_Z + o.len / 2) { removeMesh(o.mesh); obs.splice(i, 1); continue; }
+        if (o.lane === lane && Math.abs(o.z) < o.len / 2 + 0.6) {
+          var hit = false;
+          if (o.type === 'beam') hit = !sliding;
+          else if (o.type === 'spike' || o.type === 'snake') hit = playerY < LOW_H - 0.05;
+          else if (o.type === 'barrier') hit = playerY < BLOCK_H - 0.05;
+          else if (o.type === 'boulder') hit = playerY < BOULDER_H - 0.05;
+          if (hit && now < invulnUntil) hit = false;
+          if (hit) {
+            if (shield) {
+              // shield eats the crash: one free save, then a short blink
+              shield = false;
+              state.shield = false;
+              if (shieldWrap) shieldWrap.style.display = 'none';
+              if (shieldRing) shieldRing.visible = false;
+              invulnUntil = now + 60;
+              removeMesh(o.mesh);
+              obs.splice(i, 1);
+              shakeFrames = 12;
+              state.shake = shakeFrames;
+              showPop('ဒိုင်း ကာကွယ်ပေးပြီ!', '#22d3ee');
+              Sound.play('crash');
+              continue;
+            }
+            gameOver();
+            return;
+          }
+        }
+        // near-miss: dodged it at the last moment in the player's lane
+        if (!o.passed && o.lane === lane && prevZ < 0 && o.z >= 0) {
+          o.passed = true;
+          var dodged = false;
+          if (o.type === 'spike' || o.type === 'snake') dodged = playerY >= LOW_H - 0.05;
+          else if (o.type === 'barrier') dodged = playerY >= BLOCK_H - 0.05;
+          else if (o.type === 'beam') dodged = sliding;
+          if (dodged) {
+            nearMiss++;
+            state.nearMiss = nearMiss;
+            bonus += 5;
+            state.bonus = bonus;
+            showPop('+5 ကပ်ကျော်!', '#4ade80');
+            Sound.play('near');
+          }
+        }
+      }
+      // coins
+      coinIn--;
+      if (coinIn <= 0) { spawnCoins(); coinIn = 130 + Math.floor(Math.random() * 80); }
+      for (var j = coinList.length - 1; j >= 0; j--) {
+        var cn = coinList[j];
+        cn.z += dz;
+        if (cn.mesh) { cn.mesh.position.z = cn.z; cn.mesh.rotation.y += 0.15; }
+        if (cn.z > KILL_Z) {
+          removeMesh(cn.mesh);
+          coinList.splice(j, 1);
+          if (combo > 0) { combo = 0; state.combo = 0; if (comboWrap) comboWrap.style.display = 'none'; }
+          continue;
+        }
+        if (cn.lane === lane && Math.abs(cn.z) < 1.0 &&
+            Math.abs(cn.y - (playerY + 0.9)) < 1.1) {
+          removeMesh(cn.mesh);
+          coinList.splice(j, 1);
+          coins++;
+          state.coins = coins;
+          coinsEl.textContent = coins;
+          combo++;
+          state.combo = combo;
+          if (combo >= 2 && comboWrap) { comboWrap.style.display = ''; comboEl.textContent = 'x' + combo; }
+          burst(LANES[cn.lane], cn.y, cn.z);
+          showPop('+1', '#facc15');
+          Sound.play('coin');
+          if (combo % 5 === 0) {
+            bonus += 10;
+            state.bonus = bonus;
+            showPop('ဆက်တိုက် x' + combo + '! +10', '#4ade80');
+          }
+        }
+      }
+      // shield power-up pickups (one free crash save)
+      shieldIn--;
+      if (shieldIn <= 0) { spawnShield(); shieldIn = 900 + Math.floor(Math.random() * 600); }
+      for (var k = shieldPickups.length - 1; k >= 0; k--) {
+        var sp = shieldPickups[k];
+        sp.z += dz;
+        if (sp.mesh) { sp.mesh.position.z = sp.z; sp.mesh.rotation.y += 0.1; }
+        if (sp.z > KILL_Z) { removeMesh(sp.mesh); shieldPickups.splice(k, 1); continue; }
+        if (sp.lane === lane && Math.abs(sp.z) < 1.0 && Math.abs(1.2 - (playerY + 0.9)) < 1.3) {
+          removeMesh(sp.mesh);
+          shieldPickups.splice(k, 1);
+          shield = true;
+          state.shield = true;
+          if (shieldWrap) shieldWrap.style.display = '';
+          if (shieldRing) shieldRing.visible = true;
+          showPop('ဒိုင်း ရပြီ!', '#22d3ee');
+          Sound.play('shield');
+        }
+      }
+      updateParticles(dz);
+      checkMissions();
+      // ninja pose: run pump, jump tuck, slide crouch, waving headband tails
+      if (playerGroup) {
+        playerGroup.position.x = laneX;
+        playerGroup.position.y = playerY;
+        if (sliding) {
+          bodyGroup.rotation.x = -1.1;
+          bodyGroup.position.y = -0.35;
+          legL.rotation.x = 0.3; legR.rotation.x = 0.3;
+          armL.rotation.x = -0.6; armR.rotation.x = -0.6;
+        } else if (playerY > 0) {
+          bodyGroup.rotation.x = 0.15;
+          bodyGroup.position.y = 0;
+          legL.rotation.x = 0.9; legR.rotation.x = -0.5;
+          armL.rotation.x = -2.4; armR.rotation.x = -2.4;
+        } else {
+          bodyGroup.rotation.x = 0;
+          bodyGroup.position.y = Math.abs(Math.sin(runPhase)) * 0.06;
+          var sw = Math.sin(runPhase);
+          legL.rotation.x = sw * 0.7; legR.rotation.x = -sw * 0.7;
+          armL.rotation.x = -sw * 0.6; armR.rotation.x = sw * 0.6;
+        }
+        if (tails) {
+          for (var ti = 0; ti < tails.length; ti++) {
+            tails[ti].rotation.x = 0.5 + Math.sin(runPhase * 1.5 + ti * 1.1) * 0.28;
+          }
+        }
+        // blob shadow follows the player, shrinks + fades as he jumps
+        if (playerShadow) {
+          playerShadow.position.x = laneX;
+          var sh = Math.max(0.4, 1 - playerY * 0.22);
+          playerShadow.scale.set(0.5 * sh, 0.7 * sh, 1);
+          playerShadowMat.opacity = 0.28 * sh;
+        }
+        // camera follows the player; FOV widens with speed so it feels fast
+        if (camera) {
+          camera.position.set(laneX * 0.35, 4.1 + playerY * 0.25, 7.4);
+          camera.lookAt(laneX * 0.5, 1.1, -8);
+          var wantFov = Math.min(74, 62 + Math.max(0, speed - 7) * 1.6);
+          if (camera.fov !== wantFov) { camera.fov = wantFov; camera.updateProjectionMatrix(); }
+        }
+        // brief blink while invulnerable after a shield save
+        if (bodyGroup) bodyGroup.visible = !(now < invulnUntil && Math.floor(now / 6) % 2 === 0);
+      }
+    }
+    render();
+  }
+
+  function render() {
+    if (!renderer || !scene || !camera) return;
+    try {
+      // crash shake: a temporary offset, restored right after the frame
+      // so it never drifts the camera
+      var shx = 0, shy = 0;
+      if (shakeFrames > 0) {
+        shx = (Math.random() - 0.5) * 0.5;
+        shy = (Math.random() - 0.5) * 0.4;
+      }
+      var w = cv.clientWidth || 360, h = cv.clientHeight || 600;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      if (shakeFrames > 0) { camera.position.x += shx; camera.position.y += shy; }
+      renderer.render(scene, camera);
+      if (shakeFrames > 0) { camera.position.x -= shx; camera.position.y -= shy; }
+    } catch (e) {}
+  }
+
+  function loop() {
+    if (!running) return;
+    raf = requestAnimationFrame(loop);
+    update(1);
+  }
+
+  // ----- Mute toggle -----
+  function toggleMute() {
+    Sound.setMuted(!Sound.muted);
+    if (muteBtn) muteBtn.textContent = Sound.muted ? 'အသံ: ပိတ်' : 'အသံ: ဖွင့်';
+    return Sound.muted;
+  }
+  if (muteBtn) {
+    muteBtn.textContent = Sound.muted ? 'အသံ: ပိတ်' : 'အသံ: ဖွင့်';
+    muteBtn.addEventListener('click', function () { Sound.play('click'); toggleMute(); });
+  }
+
+  // ----- Input -----
+  if (window.G3) {
+    G3.swipe(cv, function (dir) {
+      Sound.startMusic();
+      if (dir === 'left') moveLeft();
+      else if (dir === 'right') moveRight();
+      else if (dir === 'up') jump();
+      else if (dir === 'down') slide();
+      else if (dir === 'tap') jump();
+    });
+  } else {
+    document.addEventListener('keydown', function (e) {
+      Sound.startMusic();
+      if (e.key === 'ArrowLeft') moveLeft();
+      if (e.key === 'ArrowRight') moveRight();
+      if (e.key === 'ArrowUp' || e.key === ' ') jump();
+      if (e.key === 'ArrowDown') slide();
+    });
+  }
+  document.getElementById('again').addEventListener('click', function () { Sound.play('click'); reset(); });
+  document.getElementById('changeBtn').addEventListener('click', function () {
+    Sound.play('click');
+    over.style.display = 'none';
+    if (pickEl) pickEl.style.display = 'block';
+  });
+  if (pickEl) {
+    var pkBtns = pickEl.querySelectorAll('.pk');
+    for (var pi = 0; pi < pkBtns.length; pi++) {
+      pkBtns[pi].addEventListener('click', function () {
+        pick(this.getAttribute('data-ninja'));
+      });
+    }
+    // highlight the default ninja
+    for (var pj = 0; pj < pkBtns.length; pj++) {
+      if (pkBtns[pj].getAttribute('data-ninja') === NINJA.id) pkBtns[pj].classList.add('sel');
+    }
+  }
+
+  obs = []; coinList = []; bamboo = []; lanterns = []; slabs = []; fireflies = []; petals = [];
+  particles = []; speedLines = []; shieldPickups = []; missions = makeMissions();
+  buildWorld();
+  buildPlayer();
+  renderMissions();
+  // Idle scene behind the picker (game starts when a ninja is picked).
+  render();
+
+  window.__game = {
+    state: state,
+    sound: Sound,
+    ninjas: NINJAS.map(function (n) { return { id: n.id, name: n.name, el: n.el }; }),
+    start: reset,
+    update: update,
+    moveLeft: moveLeft,
+    moveRight: moveRight,
+    jump: jump,
+    slide: slide,
+    pick: pick,
+    spawnObstacle: spawnObstacle,
+    spawnCoins: spawnCoins,
+    spawnShield: spawnShield,
+    clearObstacles: clearObstacles,
+    toggleMute: toggleMute,
+    counts: function () { return { obs: obs.length, coins: coinList.length, shields: shieldPickups.length, particles: particles.length }; }
+  };
+})();
+</script>
+</body>
+</html>
