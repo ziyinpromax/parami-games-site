@@ -22,9 +22,9 @@
     border-radius: 10px; padding: 12px 26px; cursor: pointer; }
   .back { display: block; margin: 10px 0 16px; color: #93c5fd; font-size: 14px; }
   #muteBtn { position: absolute; top: 8px; right: 8px; z-index: 5; font-size: 13px; padding: 6px 10px; background: rgba(0,0,0,.55); }
-  #count { position: absolute; left: 0; right: 0; top: 38%; font-size: 72px; font-weight: bold; color: #facc15; text-shadow: 0 3px 0 rgba(0,0,0,.4); display: none; pointer-events: none; }
-  #toast { position: absolute; left: 0; right: 0; top: 18%; font-size: 17px; font-weight: bold; color: #4ade80; text-shadow: 0 2px 0 rgba(0,0,0,.5); display: none; pointer-events: none; }
-  #pop { position: absolute; left: 0; right: 0; top: 30%; font-size: 26px; font-weight: bold; color: #facc15; text-shadow: 0 2px 0 rgba(0,0,0,.5); display: none; pointer-events: none; }
+  #count { position: absolute; left: 50%; transform: translateX(-50%); top: 8%; font-size: 40px; font-weight: bold; color: #facc15; text-shadow: 0 2px 0 rgba(0,0,0,.4); background: rgba(0,0,0,.55); padding: 4px 22px; border-radius: 999px; display: none; pointer-events: none; white-space: nowrap; }
+  #toast { position: absolute; left: 50%; transform: translateX(-50%); top: 16%; font-size: 15px; font-weight: bold; color: #4ade80; text-shadow: 0 2px 0 rgba(0,0,0,.5); background: rgba(0,0,0,.55); padding: 5px 14px; border-radius: 999px; display: none; pointer-events: none; white-space: nowrap; }
+  #pop { position: absolute; left: 50%; transform: translateX(-50%); top: 24%; font-size: 18px; font-weight: bold; color: #facc15; text-shadow: 0 2px 0 rgba(0,0,0,.5); background: rgba(0,0,0,.55); padding: 4px 14px; border-radius: 999px; display: none; pointer-events: none; white-space: nowrap; }
   #missions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; font-size: 12px; color: #6ee7b7; margin: 2px 0 6px; max-width: 420px; }
   #missions span { background: rgba(0,0,0,.3); border-radius: 8px; padding: 3px 8px; }
   #missions span.done { color: #4ade80; text-decoration: line-through; }
@@ -93,7 +93,7 @@
   var BEST_KEY = 'parami-ninja-runner-best';
   var best = 0;
   try { best = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0; } catch (e) {}
-  bestEl.textContent = best;
+  bestEl.textContent = fmt(best);
 
   // ----- Five original elemental ninjas (own names, own designs) -----
   var NINJAS = [
@@ -109,7 +109,7 @@
     sky: ['#020617', '#0f172a', '#134e4a', '#5eead4'], moon: 0xf8fafc, bg: 0x06231d,
     ground: 0x0b1f16, track: 0x1f2937
   };
-  var SPEED0 = 7, SPEEDMAX = 15, SPAWN0 = 105, SPAWNMIN = 38;
+  var SPEED0 = 7, SPEEDMAX = 15, SPAWN0 = 130, SPAWNMIN = 48;
 
   // ----- 3D setup (guarded: logic still runs without WebGL) -----
   var HAS3 = (typeof THREE !== 'undefined') && !!window.G3;
@@ -120,11 +120,17 @@
       renderer = G3.renderer(cv);
       scene = G3.sunsetScene(THEME.bg);
       camera = new THREE.PerspectiveCamera(62, 360 / 600, 0.1, 140);
-      camera.position.set(0, 4.1, 7.4);
+      camera.position.set(0, 3.9, 6.6);
       camera.lookAt(0, 1.1, -8);
       var fill = new THREE.DirectionalLight(0x5eead4, 0.35);
       fill.position.set(-6, 8, 8);
       scene.add(fill);
+      // front key light from the camera side: the ninja faces the camera
+      // now, so his mask / gi must be lit from the front, not only teal
+      // fill from behind.
+      var front = new THREE.DirectionalLight(0xffffff, 0.55);
+      front.position.set(2, 6, 9);
+      scene.add(front);
       shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22 });
       coinMat = new THREE.MeshLambertMaterial({ color: 0xfbbf24, emissive: 0x7c4a03 });
       coinRimMat = new THREE.MeshLambertMaterial({ color: 0xfde68a, emissive: 0x92600a });
@@ -447,8 +453,9 @@
 
   // ----- The ninja: rounded primitives assembled into a readable ninja -----
   // Masked head + glowing eyes, headband with flowing tails, gi torso with
-  // belt + chest gem, katana on the back. No box body parts — spheres,
-  // cylinders and cones only, so it never reads as plain blocks.
+  // belt + chest gem, katana on the back. Face turned to the camera
+  // (front 3/4 view) with mask, plate, collar, pads and wraps, so the
+  // ninja reads as a character — never as plain blocks or a back view.
   function buildPlayer() {
     var px = 0, py = 0;
     if (playerGroup) {
@@ -472,12 +479,35 @@
     footL.scale.set(1.0, 0.65, 1.8);
     footL.position.set(0, -0.68, -0.07);
     legL.add(footL);
+    // knee pad + shin wrap + sandal sole so the legs are not plain tubes
+    var kneeL = new THREE.Mesh(geoSphere(0.13, 10, 8), mat(def.dark));
+    kneeL.scale.set(1, 0.8, 0.8);
+    kneeL.position.set(0, -0.35, -0.08);
+    legL.add(kneeL);
+    var shinL = new THREE.Mesh(geoTorus(0.12, 0.025, 6, 12), mat(def.dark));
+    shinL.rotation.x = Math.PI / 2;
+    shinL.position.y = -0.52;
+    legL.add(shinL);
+    var soleL = new THREE.Mesh(geoBox(0.2, 0.04, 0.42), mat(0x451a03));
+    soleL.position.set(0, -0.74, -0.07);
+    legL.add(soleL);
     legR = new THREE.Mesh(legGeo, mat(0x1e293b));
     legR.position.set(0.17, 0.72, 0);
     var footR = new THREE.Mesh(footGeo, mat(0x0f172a));
     footR.scale.set(1.0, 0.65, 1.8);
     footR.position.set(0, -0.68, -0.07);
     legR.add(footR);
+    var kneeR = new THREE.Mesh(geoSphere(0.13, 10, 8), mat(def.dark));
+    kneeR.scale.set(1, 0.8, 0.8);
+    kneeR.position.set(0, -0.35, -0.08);
+    legR.add(kneeR);
+    var shinR = new THREE.Mesh(geoTorus(0.12, 0.025, 6, 12), mat(def.dark));
+    shinR.rotation.x = Math.PI / 2;
+    shinR.position.y = -0.52;
+    legR.add(shinR);
+    var soleR = new THREE.Mesh(geoBox(0.2, 0.04, 0.42), mat(0x451a03));
+    soleR.position.set(0, -0.74, -0.07);
+    legR.add(soleR);
     bodyGroup.add(legL); bodyGroup.add(legR);
     // torso: gi — rounded ellipsoid in the elemental color
     var torso = new THREE.Mesh(new THREE.SphereGeometry(0.48, 18, 14), mat(def.color));
@@ -497,10 +527,46 @@
     var knot = new THREE.Mesh(geoSphere(0.09, 8, 6), mat(def.dark));
     knot.position.set(0, 0.78, -0.34);
     bodyGroup.add(knot);
+    // belt ends hanging from the knot + a shuriken pouch on the belt
+    var beltEndL = new THREE.Mesh(geoBox(0.08, 0.3, 0.02), mat(def.dark));
+    beltEndL.position.set(-0.08, 0.6, -0.33);
+    beltEndL.rotation.z = 0.12;
+    bodyGroup.add(beltEndL);
+    var beltEndR = new THREE.Mesh(geoBox(0.08, 0.26, 0.02), mat(def.dark));
+    beltEndR.position.set(0.08, 0.62, -0.33);
+    beltEndR.rotation.z = -0.15;
+    bodyGroup.add(beltEndR);
+    var pouch = new THREE.Mesh(geoBox(0.2, 0.16, 0.1), mat(0x451a03));
+    pouch.position.set(0.26, 0.78, -0.3);
+    bodyGroup.add(pouch);
     // glowing elemental gem on the chest
     var gem = new THREE.Mesh(geoSphere(0.1, 10, 8), matBasic(def.glow));
     gem.position.set(0, 1.28, -0.26);
     bodyGroup.add(gem);
+    // V-neck gi collar (two crossed flaps) + fold lines on the chest
+    var collarL = new THREE.Mesh(geoBox(0.09, 0.42, 0.04), mat(def.dark));
+    collarL.position.set(-0.09, 1.48, -0.22);
+    collarL.rotation.z = 0.45;
+    bodyGroup.add(collarL);
+    var collarR = new THREE.Mesh(geoBox(0.09, 0.42, 0.04), mat(def.dark));
+    collarR.position.set(0.09, 1.48, -0.22);
+    collarR.rotation.z = -0.45;
+    bodyGroup.add(collarR);
+    var foldL = new THREE.Mesh(geoBox(0.03, 0.5, 0.03), mat(def.dark));
+    foldL.position.set(-0.2, 1.05, -0.285);
+    bodyGroup.add(foldL);
+    var foldR = new THREE.Mesh(geoBox(0.03, 0.5, 0.03), mat(def.dark));
+    foldR.position.set(0.2, 1.05, -0.285);
+    bodyGroup.add(foldR);
+    // shoulder pads with elemental trim
+    var padL = new THREE.Mesh(geoSphere(0.16, 10, 8), mat(def.dark));
+    padL.scale.set(1, 0.7, 1);
+    padL.position.set(-0.44, 1.5, 0);
+    bodyGroup.add(padL);
+    var padR = new THREE.Mesh(geoSphere(0.16, 10, 8), mat(def.dark));
+    padR.scale.set(1, 0.7, 1);
+    padR.position.set(0.44, 1.5, 0);
+    bodyGroup.add(padR);
     // arms: gi color, pivot at shoulder; dark gloved hands
     var armGeo = new THREE.CylinderGeometry(0.085, 0.095, 0.58, 10);
     armGeo.translate(0, -0.29, 0);
@@ -516,41 +582,101 @@
     handR.position.set(0, -0.6, 0);
     armR.add(handR);
     bodyGroup.add(armL); bodyGroup.add(armR);
-    // head: dark mask sphere; two glowing eyes on the face (front, -z)
+    // forearm wraps on both arms so they are not plain tubes
+    var wrapL1 = new THREE.Mesh(geoTorus(0.1, 0.025, 6, 12), mat(def.dark));
+    wrapL1.rotation.x = Math.PI / 2;
+    wrapL1.position.y = -0.3;
+    armL.add(wrapL1);
+    var wrapL2 = new THREE.Mesh(geoTorus(0.1, 0.025, 6, 12), mat(def.dark));
+    wrapL2.rotation.x = Math.PI / 2;
+    wrapL2.position.y = -0.42;
+    armL.add(wrapL2);
+    var wrapR1 = new THREE.Mesh(geoTorus(0.1, 0.025, 6, 12), mat(def.dark));
+    wrapR1.rotation.x = Math.PI / 2;
+    wrapR1.position.y = -0.3;
+    armR.add(wrapR1);
+    var wrapR2 = new THREE.Mesh(geoTorus(0.1, 0.025, 6, 12), mat(def.dark));
+    wrapR2.rotation.x = Math.PI / 2;
+    wrapR2.position.y = -0.42;
+    armR.add(wrapR2);
+    // head: dark mask sphere — the FACE is on the camera side now
+    // (playerGroup is turned to face the camera), so eyes, brows,
+    // headband plate and mask cloth are all on the front (-z) side.
     var head = new THREE.Mesh(new THREE.SphereGeometry(0.31, 18, 14), mat(0x111827));
     head.position.set(0, 1.78, 0);
     bodyGroup.add(head);
-    var eyeL = new THREE.Mesh(geoSphere(0.055, 8, 6), matBasic(0xffffff));
-    eyeL.position.set(-0.11, 1.82, -0.29);
+    // mask cloth panel over the lower face + a thin mouth slit
+    var maskPanel = new THREE.Mesh(geoSphere(0.26, 14, 10), mat(0x1f2937));
+    maskPanel.scale.set(0.85, 0.62, 0.55);
+    maskPanel.position.set(0, 1.68, -0.16);
+    bodyGroup.add(maskPanel);
+    var mouth = new THREE.Mesh(geoBox(0.12, 0.02, 0.02), matBasic(0x0f172a));
+    mouth.position.set(0, 1.66, -0.31);
+    bodyGroup.add(mouth);
+    // slanted ninja eyes: white, with dark pupils looking forward
+    var eyeL = new THREE.Mesh(geoSphere(0.07, 8, 6), matBasic(0xffffff));
+    eyeL.scale.set(1, 0.62, 0.5);
+    eyeL.position.set(-0.11, 1.84, -0.30);
+    eyeL.rotation.z = 0.25;
     bodyGroup.add(eyeL);
-    var eyeR = new THREE.Mesh(geoSphere(0.055, 8, 6), matBasic(0xffffff));
-    eyeR.position.set(0.11, 1.82, -0.29);
+    var eyeR = new THREE.Mesh(geoSphere(0.07, 8, 6), matBasic(0xffffff));
+    eyeR.scale.set(1, 0.62, 0.5);
+    eyeR.position.set(0.11, 1.84, -0.30);
+    eyeR.rotation.z = -0.25;
     bodyGroup.add(eyeR);
+    var pupilL = new THREE.Mesh(geoSphere(0.028, 8, 6), matBasic(0x111827));
+    pupilL.position.set(-0.11, 1.84, -0.345);
+    bodyGroup.add(pupilL);
+    var pupilR = new THREE.Mesh(geoSphere(0.028, 8, 6), matBasic(0x111827));
+    pupilR.position.set(0.11, 1.84, -0.345);
+    bodyGroup.add(pupilR);
+    // fierce eyebrows, angled down toward the nose
+    var browL = new THREE.Mesh(geoBox(0.11, 0.025, 0.02), mat(0x0f172a));
+    browL.position.set(-0.11, 1.93, -0.29);
+    browL.rotation.z = -0.35;
+    bodyGroup.add(browL);
+    var browR = new THREE.Mesh(geoBox(0.11, 0.025, 0.02), mat(0x0f172a));
+    browR.position.set(0.11, 1.93, -0.29);
+    browR.rotation.z = 0.35;
+    bodyGroup.add(browR);
     // headband: glowing elemental ring around the mask, tilted
     var band = new THREE.Mesh(geoTorus(0.32, 0.05, 8, 20), matBasic(def.glow));
     band.rotation.x = Math.PI / 2 - 0.15;
     band.position.y = 1.9;
     bodyGroup.add(band);
+    // metal forehead plate on the band, with a glowing elemental gem
+    var plate = new THREE.Mesh(geoBox(0.3, 0.13, 0.04), mat(0xcbd5e1));
+    plate.position.set(0, 1.93, -0.29);
+    plate.rotation.x = -0.12;
+    bodyGroup.add(plate);
+    var plateGem = new THREE.Mesh(geoSphere(0.035, 8, 6), matBasic(def.glow));
+    plateGem.position.set(0, 1.93, -0.32);
+    bodyGroup.add(plateGem);
     // headband tails: two thin strips flowing behind (camera side, +z)
     for (var t = 0; t < 2; t++) {
       var tail = new THREE.Mesh(geoBox(0.09, 0.5, 0.02), mat(def.color));
-      tail.position.set(t === 0 ? -0.1 : 0.1, 1.82, 0.34);
+      // tails flare out at the sides of the head so they still read
+      // from the front, instead of hiding behind the skull
+      tail.position.set(t === 0 ? -0.3 : 0.3, 1.85, 0.12);
       tail.rotation.x = 0.5;
+      tail.rotation.z = t === 0 ? 0.45 : -0.45;
       bodyGroup.add(tail);
       tails.push(tail);
     }
-    // katana on the back (camera side): silver blade, dark handle, glowing guard
+    // katana on the back: diagonal across the shoulders so the dark
+    // handle pokes up over one shoulder and the tip over the other —
+    // visible from the front even though the blade is behind him
     var katana = new THREE.Group();
     var blade = new THREE.Mesh(geoBox(0.05, 0.95, 0.14), mat(0xe2e8f0));
     katana.add(blade);
-    var handle = new THREE.Mesh(geoCyl(0.05, 0.05, 0.3, 8), mat(0x111827));
-    handle.position.y = 0.6;
+    var handle = new THREE.Mesh(geoCyl(0.05, 0.05, 0.34, 8), mat(0x111827));
+    handle.position.y = 0.62;
     katana.add(handle);
     var guard = new THREE.Mesh(geoCyl(0.11, 0.11, 0.03, 12), matBasic(def.glow));
     guard.position.y = 0.45;
     katana.add(guard);
-    katana.position.set(0, 1.15, 0.32);
-    katana.rotation.z = 0.6;
+    katana.position.set(0, 1.32, 0.3);
+    katana.rotation.z = 0.55;
     katana.rotation.x = 0.15;
     bodyGroup.add(katana);
     // shield ring (hidden until a shield power-up is collected)
@@ -567,6 +693,10 @@
     playerShadow.position.set(0, 0.06, 0);
     scene.add(playerShadow);
     playerGroup.position.set(px, py, 0);
+    // Face the camera: front 3/4 view, so the mask, eyes, headband
+    // plate and gi are visible — never just his back.
+    playerGroup.rotation.y = Math.PI - 0.35;
+    playerGroup.scale.set(1.22, 1.22, 1.22);
     scene.add(playerGroup);
   }
 
@@ -711,6 +841,9 @@
   }
 
   // ----- Game-feel helpers: missions, popups, particles, shield --------
+  // Scores must read like a real runner: lakhs, not hundreds.
+  // dist grows ~9/frame, so dist*10 is ~5,400/sec — 100,000+ in ~20s.
+  function fmt(n) { return String(Math.floor(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function meters() { return Math.floor(dist / 10); }
   function makeMissions() {
     return [
@@ -732,9 +865,9 @@
     for (var i = 0; i < missions.length; i++) {
       if (!missions[i].done && missions[i].check()) {
         missions[i].done = true;
-        bonus += 50;
+        bonus += 5000;
         state.bonus = bonus;
-        showToast('မစ်ရှင် ပြီးပြီ! +50');
+        showToast('မစ်ရှင် ပြီးပြီ! +5,000');
         Sound.play('mission');
         renderMissions();
       }
@@ -847,14 +980,14 @@
   function reset() {
     if (raf) { try { cancelAnimationFrame(raf); } catch (e) {} raf = 0; }
     lane = 1; laneX = 0; playerY = 0; vy = 0; sliding = false; slideUntil = 0;
-    speed = SPEED0 + 2; score = 0; coins = 0; dist = 0; running = true; now = 0; runPhase = 0;
+    speed = SPEED0; score = 0; coins = 0; dist = 0; running = true; now = 0; runPhase = 0;
     spawnIn = 70; coinIn = 40;
     bonus = 0; combo = 0; nearMiss = 0; shield = false; invulnUntil = 0;
     countdown = 180; goFlash = 0; shakeFrames = 0; dying = false;
-    nextMilestone = 500; shieldIn = 500;
+    nextMilestone = 10000; shieldIn = 500;
     missions = makeMissions();
     state.running = true; state.gameOver = false; state.score = 0;
-    state.coins = 0; state.lane = 1; state.speed = SPEED0 + 2; state.playerY = 0;
+    state.coins = 0; state.lane = 1; state.speed = SPEED0; state.playerY = 0;
     state.bonus = 0; state.combo = 0; state.nearMiss = 0; state.shield = false;
     state.countdown = 180; state.particles = 0; state.lastPop = ''; state.shake = 0;
     state.missions = missions; state.meters = 0; state.dying = false; state.sliding = false;
@@ -874,7 +1007,7 @@
     over.style.display = 'none';
     renderMissions();
     buildPlayer();
-    if (playerGroup) { playerGroup.position.set(0, 0, 0); playerGroup.rotation.x = 0; playerGroup.rotation.y = 0; playerGroup.rotation.z = 0; }
+    if (playerGroup) { playerGroup.position.set(0, 0, 0); playerGroup.rotation.x = 0; playerGroup.rotation.y = Math.PI - 0.35; playerGroup.rotation.z = 0; }
     if (bodyGroup) bodyGroup.visible = true;
     if (playerShadow) { playerShadow.position.set(0, 0.06, 0); playerShadow.scale.set(0.5, 0.7, 1); playerShadowMat.opacity = 0.28; }
     if (camera) { camera.fov = 62; camera.updateProjectionMatrix(); }
@@ -902,13 +1035,13 @@
     if (isBest) {
       best = score;
       try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) {}
-      bestEl.textContent = best;
+      bestEl.textContent = fmt(best);
     }
     var done = 0;
     for (var i = 0; i < missions.length; i++) if (missions[i].done) done++;
-    overText.textContent = 'အမှတ်: ' + score + '  •  ဒင်္ဂါး: ' + coins + '  •  ' + meters() +
+    overText.textContent = 'အမှတ်: ' + fmt(score) + '  •  ဒင်္ဂါး: ' + coins + '  •  ' + meters() +
       ' မီတာ  •  မစ်ရှင် ' + done + '/3' +
-      (isBest ? '  •  အကောင်းဆုံး အမှတ်သစ်!' : '  •  အကောင်းဆုံး: ' + best);
+      (isBest ? '  •  အကောင်းဆုံး အမှတ်သစ်!' : '  •  အကောင်းဆုံး: ' + fmt(best));
     over.style.display = 'block';
   }
 
@@ -934,7 +1067,7 @@
           countEl.style.display = 'block';
           countEl.textContent = countdown > 0 ? '၀၁၂၃'[Math.ceil(countdown / 60)] : 'သွားပါ!';
         }
-        if (countdown === 0) { goFlash = 30; Sound.startMusic(); }
+        if (countdown === 0) { goFlash = 16; Sound.startMusic(); }
         continue;
       }
       if (goFlash > 0) {
@@ -946,16 +1079,16 @@
         }
       }
       // feel base speed (+2 over the saved/default base) with a higher cap
-      speed = Math.min(SPEEDMAX + 4, SPEED0 + 2 + dist / 900);
+      speed = Math.min(SPEEDMAX + 4, SPEED0 + dist / 900);
       dist += speed;
-      score = Math.floor(dist / 10) + coins * 10 + bonus;
+      score = Math.floor(dist * 10) + coins * 1000 + bonus;
       state.score = score; state.coins = coins; state.speed = speed; state.lane = lane;
       state.meters = meters();
-      if (now % 5 === 0) scoreEl.textContent = score;
+      if (now % 5 === 0) scoreEl.textContent = fmt(score);
       if (score >= nextMilestone) {
-        showPop('အမှတ် ' + nextMilestone + '!', '#4ade80');
+        showPop('အမှတ် ' + fmt(nextMilestone) + '!', '#4ade80');
         Sound.play('milestone');
-        nextMilestone += 500;
+        nextMilestone += 10000;
       }
       runPhase += speed * 0.06;
       // gravity
@@ -1028,7 +1161,7 @@
           spawnObstacle(null, freeLanes[Math.floor(Math.random() * freeLanes.length)]);
         }
         // density rises with distance
-        spawnIn = Math.max(SPAWNMIN - 14, SPAWN0 - 5 - dist / 45);
+        spawnIn = Math.max(SPAWNMIN, SPAWN0 - dist / 60);
       }
       for (i = obs.length - 1; i >= 0; i--) {
         var o = obs[i];
@@ -1080,9 +1213,9 @@
           if (dodged) {
             nearMiss++;
             state.nearMiss = nearMiss;
-            bonus += 5;
+            bonus += 500;
             state.bonus = bonus;
-            showPop('+5 ကပ်ကျော်!', '#4ade80');
+            showPop('+500 ကပ်ကျော်!', '#4ade80');
             Sound.play('near');
           }
         }
@@ -1114,9 +1247,9 @@
           showPop('+1', '#facc15');
           Sound.play('coin');
           if (combo % 5 === 0) {
-            bonus += 10;
+            bonus += 1000;
             state.bonus = bonus;
-            showPop('ဆက်တိုက် x' + combo + '! +10', '#4ade80');
+            showPop('ဆက်တိုက် x' + combo + '! +1,000', '#4ade80');
           }
         }
       }
@@ -1176,7 +1309,7 @@
         }
         // camera follows the player; FOV widens with speed so it feels fast
         if (camera) {
-          camera.position.set(laneX * 0.35, 4.1 + playerY * 0.25, 7.4);
+          camera.position.set(laneX * 0.35, 3.9 + playerY * 0.25, 6.6);
           camera.lookAt(laneX * 0.5, 1.1, -8);
           var wantFov = Math.min(74, 62 + Math.max(0, speed - 7) * 1.6);
           if (camera.fov !== wantFov) { camera.fov = wantFov; camera.updateProjectionMatrix(); }
